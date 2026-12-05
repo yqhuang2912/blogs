@@ -2410,16 +2410,18 @@ h1.post-title {
     color: var(--border-heading);
 }
 
-/* 上下篇导航（方向符与心理方向一致，悬停轻柔位移） */
+/* 上下篇导航（单行放得下时左右分布，放不下再自动换行） */
 .post-nav {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 14px;
+    column-gap: 16px;
+    row-gap: 8px;
     font-size: 12px;
 }
 
-.post-nav .next-post:only-child {
+.post-nav .next-post {
     margin-left: auto;
 }
 
@@ -2437,6 +2439,7 @@ h1.post-title {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    max-width: 100%;
     color: var(--link-sidebar);
     transition: transform var(--dur-state) var(--ease-spring);
 }
@@ -2465,24 +2468,6 @@ h1.post-title {
 .post-nav .next-post:hover::after {
     transform: translateX(2px);
     color: var(--link-hover);
-}
-
-@media (max-width: 768px) {
-    .post-nav {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 8px;
-    }
-
-    .post-nav .prev-post,
-    .post-nav .next-post {
-        display: inline-flex;
-        max-width: calc(100% - 54px);
-    }
-
-    .post-nav .next-post:only-child {
-        margin-left: 0;
-    }
 }
 
 /* 目录速览（简洁无竖线树形列表，与科学空间侧栏统一） */
