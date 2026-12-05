@@ -43,7 +43,6 @@
         prismPromise: null,
         mathReadyPromise: null,
         mathQueue: Promise.resolve(),
-        syncingScroll: false,
         uploadSeq: 0,
         activeModal: null,
     };
@@ -280,7 +279,7 @@
             if (!selected.length) {
                 const ph = document.createElement('span');
                 ph.className = 'ed-cat-placeholder';
-                ph.textContent = '选择分类…';
+                ph.textContent = '选择分类';
                 valuesEl.appendChild(ph);
                 return;
             }
@@ -469,7 +468,7 @@
         if (!filtered.length) {
             const li = document.createElement('li');
             li.className = 'ed-list-empty';
-            li.textContent = keyword ? '没有匹配的文档' : '暂无草稿，点击上方新建';
+            li.textContent = keyword ? '没有匹配的文档' : '暂无草稿';
             els.draftList.appendChild(li);
             return;
         }
@@ -784,7 +783,7 @@
             return;
         }
         if (state.dirty && !force) {
-            const ok = await askConfirm('未保存的更改', '当前文章还有未保存的改动，切换后会丢失这些改动，确定切换吗？', '放弃并切换');
+            const ok = await askConfirm('未保存的更改', '放弃当前改动并切换文章？', '放弃并切换');
             if (!ok) {
                 return;
             }
@@ -813,7 +812,7 @@
 
             els.filePill.textContent = `drafts/${doc.slug}.md`;
             els.filePill.removeAttribute('hidden');
-            els.publishBtn.textContent = doc.published ? '更新线上 HTML' : '发布文章';
+            els.publishBtn.textContent = doc.published ? '更新文章' : '发布文章';
             if (doc.published && doc.postLink) {
                 els.openPublishedLink.href = doc.postLink;
                 els.openPublishedLink.removeAttribute('hidden');
@@ -936,7 +935,7 @@
                 }
                 els.metaIsDraft.checked = false;
                 setDirty(state.editRevision !== snapshot.revision);
-                els.publishBtn.textContent = '更新线上 HTML';
+                els.publishBtn.textContent = '更新文章';
                 if (result.link) {
                     els.openPublishedLink.href = result.link;
                     els.openPublishedLink.removeAttribute('hidden');
@@ -948,12 +947,12 @@
             await loadDraftList();
             if (result.remoteTriggered) {
                 showToast(
-                    '已提交发布到 GitHub，线上约 25 秒自动编译部署',
+                    '已提交发布，等待部署',
                     { type: 'success', linkHref: result.actionsUrl || result.link, linkText: '查看部署进度 ↗', duration: 7000 },
                 );
             } else {
                 showToast(
-                    result.mode === 'create' ? '文章已发布并更新清单' : '文章 HTML 与清单已更新',
+                    result.mode === 'create' ? '文章已发布' : '文章已更新',
                     { type: 'success', linkHref: result.link, linkText: '查看文章 ↗', duration: 5000 },
                 );
             }
@@ -1155,9 +1154,101 @@
         els.resizer.addEventListener('pointercancel', endDrag);
     }
 
+    function measureSourceHeadings(textarea) {
+        const mirror = document.createElement('div');
+        mirror.className = 'ed-textarea ed-scroll-measure';
+        mirror.style.width = textarea.clientWidth + 'px';
+        mirror.textContent = textarea.value;
+        mirror.setAttribute('aria-hidden', 'true');
+        textarea.after(mirror);
+
+        const top = mirror.getBoundingClientRect().top;
+        const text = mirror.firstChild;
+        const range = document.createRange();
+        const headings = [];
+        let fence = '';
+        // 用与文本框等宽的文本测量软换行后的位置，跳过代码块里的标题示例。
+        const markers = /^ {0,3}(#{1,6}(?=[ \t]|$)|`{3,}|~{3,})(.*)$/gm;
+        for (const match of textarea.value.matchAll(markers)) {
+            const marker = match[1];
+            if (marker[0] !== '#') {
+                if (!fence) {
+                    fence = marker;
+                } else if (marker.startsWith(fence) && !match[2].trim()) {
+                    fence = '';
+                }
+            } else if (!fence) {
+                range.setStart(text, match.index);
+                range.setEnd(text, match.index + 1);
+                headings.push({ tag: 'H' + marker.length, top: range.getBoundingClientRect().top - top });
+            }
+        }
+        mirror.remove();
+        return headings;
+    }
+
+    function initScrollSync() {
+        const edit = els.textarea;
+        const preview = els.panePreview;
+        const expectedScroll = new WeakMap();
+        let sourceWidth;
+        let sourceBody;
+        let sourceHeadings = [];
+
+        function sync(from) {
+            if (!els.syncScrollCheckbox.checked || els.shell.dataset.view !== 'split') return;
+            const editEnd = edit.scrollHeight - edit.clientHeight;
+            const previewEnd = preview.scrollHeight - preview.clientHeight;
+            if (editEnd <= 0 || previewEnd <= 0) return;
+
+            if (sourceBody !== edit.value || sourceWidth !== edit.clientWidth) {
+                sourceBody = edit.value;
+                sourceWidth = edit.clientWidth;
+                sourceHeadings = measureSourceHeadings(edit);
+            }
+            const rendered = els.previewContent.querySelectorAll(':scope > :is(h1,h2,h3,h4,h5,h6)');
+            const points = [{ edit: 0, preview: 0 }];
+            if (rendered.length === sourceHeadings.length && sourceHeadings.every((h, i) => h.tag === rendered[i].tagName)) {
+                const previewTop = preview.getBoundingClientRect().top - preview.scrollTop;
+                sourceHeadings.forEach((heading, i) => {
+                    const previewOffset = rendered[i].getBoundingClientRect().top - previewTop;
+                    if (heading.top > 0 && heading.top < editEnd && previewOffset > 0 && previewOffset < previewEnd) {
+                        points.push({ edit: heading.top, preview: previewOffset });
+                    }
+                });
+            }
+            points.push({ edit: editEnd, preview: previewEnd });
+
+            const to = from === edit ? preview : edit;
+            const source = from === edit ? 'edit' : 'preview';
+            const target = from === edit ? 'preview' : 'edit';
+            const offset = Math.max(0, Math.min(from.scrollTop, points.at(-1)[source]));
+            const nextIndex = points.findIndex((point, i) => i > 0 && point[source] >= offset);
+            const before = points[nextIndex - 1];
+            const after = points[nextIndex];
+            const fraction = (offset - before[source]) / (after[source] - before[source]);
+            to.scrollTop = before[target] + fraction * (after[target] - before[target]);
+            expectedScroll.set(to, to.scrollTop);
+        }
+
+        for (const pane of [edit, preview]) {
+            pane.addEventListener('scroll', () => {
+                const expected = expectedScroll.get(pane);
+                expectedScroll.delete(pane);
+                if (pane.scrollTop !== expected) sync(pane);
+            }, { passive: true });
+        }
+        const alignFromEditor = () => sync(edit);
+        els.syncScrollCheckbox.addEventListener('change', alignFromEditor);
+        const observer = new ResizeObserver(alignFromEditor);
+        observer.observe(edit);
+        observer.observe(els.previewContent);
+    }
+
     function bindEvents() {
         initThemeToggle();
         initPaneResizer();
+        initScrollSync();
 
         els.toggleSidebarBtn.addEventListener('click', () => {
             els.shell.classList.toggle('is-sidebar-collapsed');
@@ -1236,21 +1327,6 @@
                 applyFormatAction('bold');
             }
         });
-
-        // 同步滚动
-        els.textarea.addEventListener('scroll', () => {
-            if (!els.syncScrollCheckbox.checked || state.syncingScroll) {
-                return;
-            }
-            const maxEdit = els.textarea.scrollHeight - els.textarea.clientHeight;
-            const maxPrev = els.panePreview.scrollHeight - els.panePreview.clientHeight;
-            if (maxEdit <= 0 || maxPrev <= 0) {
-                return;
-            }
-            state.syncingScroll = true;
-            els.panePreview.scrollTop = (els.textarea.scrollTop / maxEdit) * maxPrev;
-            window.requestAnimationFrame(() => { state.syncingScroll = false; });
-        }, { passive: true });
 
         // 粘贴与拖拽上传图片
         els.textarea.addEventListener('paste', (event) => {
@@ -1340,7 +1416,7 @@
 
         els.newDraftBtn.addEventListener('click', async () => {
             if (state.dirty) {
-                const ok = await askConfirm('未保存的更改', '当前文章有未保存改动，新建草稿后将切换到新文档。是否继续？', '继续新建');
+                const ok = await askConfirm('未保存的更改', '放弃当前改动并新建草稿？', '继续新建');
                 if (!ok) {
                     return;
                 }
@@ -1409,8 +1485,10 @@
         els.textarea.value = '';
         els.filePill.setAttribute('hidden', '');
         els.openPublishedLink.setAttribute('hidden', '');
-        els.draftList.innerHTML = '<li class="ed-list-empty">请先登录管理员账号…</li>';
-        els.previewContent.innerHTML = '<p class="ed-preview-placeholder">右侧将按「慢变量」线上真实样式实时渲染公式、代码、图片与排版。</p>';
+        els.draftList.innerHTML = '<li class="ed-list-empty">请先登录</li>';
+        els.previewContent.replaceChildren();
+        els.statWords.textContent = '0 字';
+        updateCursorStat();
         setDirty(false);
     }
 
@@ -1492,29 +1570,28 @@
 
             if (els.loginSubmitBtn) {
                 els.loginSubmitBtn.disabled = true;
-                els.loginSubmitBtn.textContent = '验证权限中…';
+                els.loginSubmitBtn.textContent = '登录中…';
             }
             try {
                 const sessionInfo = await REMOTE_ADAPTER.login({ username, password, rememberSession });
                 unlockRemoteWorkspace(sessionInfo);
                 await loadInitialDocuments();
-                showToast(`已以管理员 @${sessionInfo.username} 登录`, { type: 'success', duration: 2400 });
             } catch (error) {
                 if (els.loginError) {
-                    els.loginError.textContent = error.message || '登录失败，请检查账号与管理密码';
+                    els.loginError.textContent = error.message || '登录失败';
                     els.loginError.removeAttribute('hidden');
                 }
             } finally {
                 if (els.loginSubmitBtn) {
                     els.loginSubmitBtn.disabled = false;
-                    els.loginSubmitBtn.textContent = '登录写作台';
+                    els.loginSubmitBtn.textContent = '登录';
                 }
             }
         });
 
         els.logoutBtn?.addEventListener('click', async () => {
             if (state.dirty) {
-                const ok = await askConfirm('未保存的更改', '当前文章还有未保存的改动，退出登录将清空当前会话，确定退出吗？', '放弃并退出');
+                const ok = await askConfirm('未保存的更改', '放弃当前改动并退出登录？', '放弃并退出');
                 if (!ok) {
                     return;
                 }
@@ -1522,7 +1599,6 @@
             REMOTE_ADAPTER.logout();
             resetEditorWorkspace();
             showRemoteLoginGate();
-            showToast('已退出管理员登录', { type: 'info', duration: 2200 });
         });
     }
 

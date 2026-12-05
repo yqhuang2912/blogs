@@ -92,7 +92,7 @@
                     <span>新建草稿</span>
                 </button>
                 <div class="ed-sidebar-search">
-                    <input type="search" id="draft-filter-input" placeholder="筛选标题、分类或 slug" autocomplete="off">
+                    <input type="search" id="draft-filter-input" placeholder="筛选草稿" aria-label="筛选草稿" autocomplete="off">
                 </div>
             </div>
             <ul class="ed-draft-list" id="draft-list">
@@ -103,7 +103,7 @@
         <main class="ed-workspace">
             <section class="ed-meta-panel" id="meta-panel">
                 <div class="ed-meta-summary">
-                    <input type="text" class="ed-title-input" id="meta-title" placeholder="输入文章标题…" aria-label="文章标题">
+                    <input type="text" class="ed-title-input" id="meta-title" placeholder="文章标题" aria-label="文章标题">
                     <button type="button" class="ed-meta-toggle" id="meta-toggle-btn" aria-expanded="false">
                         <span>属性</span>
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -117,10 +117,10 @@
                         <input type="date" id="meta-date">
                     </label>
                     <div class="ed-field ed-field-grow">
-                        <span>分类（可多选）</span>
+                        <span>分类</span>
                         <div class="ed-cat-dropdown" id="meta-category-dropdown" data-cat-dropdown>
                             <button type="button" class="ed-cat-trigger" data-cat-trigger aria-haspopup="listbox" aria-expanded="false">
-                                <span class="ed-cat-values" data-cat-values>选择分类…</span>
+                                <span class="ed-cat-values" data-cat-values>选择分类</span>
                                 <svg class="ed-cat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="m6 9 6 6 6-6"></path>
                                 </svg>
@@ -129,12 +129,12 @@
                         </div>
                     </div>
                     <label class="ed-field ed-field-grow">
-                        <span>标签（逗号分隔）</span>
-                        <input type="text" id="meta-tags" placeholder="例如：扩散模型, 生成模型" autocomplete="off">
+                        <span>标签</span>
+                        <input type="text" id="meta-tags" autocomplete="off">
                     </label>
                     <label class="ed-checkbox-field">
                         <input type="checkbox" id="meta-is-draft">
-                        <span>标记为草稿（draft: true）</span>
+                        <span>草稿</span>
                     </label>
                 </div>
             </section>
@@ -152,15 +152,15 @@
                 <button type="button" class="ed-fmt-btn" data-fmt="quote" title="引用块">引用</button>
                 <span class="ed-fmt-sep" aria-hidden="true"></span>
                 <button type="button" class="ed-fmt-btn" data-fmt="more" title="插入首页摘要截断标记">摘要截断</button>
-                <button type="button" class="ed-fmt-btn" id="upload-image-btn" title="插入图片（也支持直接粘贴或拖拽图片到编辑区）">插入图片</button>
+                <button type="button" class="ed-fmt-btn" id="upload-image-btn">插入图片</button>
                 <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
             </div>
 
             <div class="ed-panes" id="editor-panes">
                 <section class="ed-pane ed-pane-edit" aria-label="Markdown 编辑区">
                     <textarea id="markdown-input" class="ed-textarea" spellcheck="false"
-                        placeholder="在这里写 Markdown，支持 LaTeX 公式（$...$ / $$...$$）、代码块，直接粘贴或拖入截图即可自动保存到 drafts/images/ …"></textarea>
-                    <div class="ed-drop-overlay" id="drop-overlay" hidden>松手上传图片并插入当前光标位置</div>
+                        placeholder="开始写作…"></textarea>
+                    <div class="ed-drop-overlay" id="drop-overlay" hidden>松手上传图片</div>
                 </section>
 
                 <div class="ed-resizer" id="pane-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整编辑与预览宽度" tabindex="0"></div>
@@ -174,13 +174,11 @@
                                     <div class="badge-month" id="preview-month">---</div>
                                 </div>
                                 <div class="post-header-content">
-                                    <h1 class="post-title" id="preview-title">选择或新建一篇文章开始写作</h1>
+                                    <h1 class="post-title" id="preview-title">未选择文章</h1>
                                     <div class="post-meta" id="preview-meta"></div>
                                 </div>
                             </div>
-                            <div class="post-content single-post-content" id="preview-content">
-                                <p class="ed-preview-placeholder">右侧将按「慢变量」线上真实样式实时渲染公式、代码、图片与排版。</p>
-                            </div>
+                            <div class="post-content single-post-content" id="preview-content"></div>
                         </article>
                     </div>
                 </section>
@@ -197,7 +195,6 @@
                         <input type="checkbox" id="sync-scroll-checkbox" checked>
                         <span>同步滚动</span>
                     </label>
-                    <span class="ed-hint">支持粘贴/拖入图片 · ⌘S 保存</span>
                 </div>
             </footer>
         </main>
@@ -212,12 +209,12 @@
             </div>
             <div class="ed-modal-body">
                 <label class="ed-field">
-                    <span>文章标题</span>
-                    <input type="text" id="new-title" required placeholder="例如：从零理解 Attention 机制" autocomplete="off">
+                    <span>标题</span>
+                    <input type="text" id="new-title" required autocomplete="off">
                 </label>
                 <label class="ed-field">
-                    <span>URL Slug（英文小写、数字和连字符）</span>
-                    <input type="text" id="new-slug" required pattern="[A-Za-z0-9_-]+" placeholder="例如：attention-from-scratch" autocomplete="off">
+                    <span>Slug</span>
+                    <input type="text" id="new-slug" required pattern="[A-Za-z0-9_-]+" autocomplete="off">
                 </label>
                 <div class="ed-modal-row">
                     <label class="ed-field">
@@ -225,10 +222,10 @@
                         <input type="date" id="new-date">
                     </label>
                     <div class="ed-field">
-                        <span>分类（可多选）</span>
+                        <span>分类</span>
                         <div class="ed-cat-dropdown" id="new-category-dropdown" data-cat-dropdown>
                             <button type="button" class="ed-cat-trigger" data-cat-trigger aria-haspopup="listbox" aria-expanded="false">
-                                <span class="ed-cat-values" data-cat-values>选择分类…</span>
+                                <span class="ed-cat-values" data-cat-values>选择分类</span>
                                 <svg class="ed-cat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="m6 9 6 6 6-6"></path>
                                 </svg>
@@ -238,14 +235,14 @@
                     </div>
                 </div>
                 <label class="ed-field">
-                    <span>标签（逗号分隔）</span>
-                    <input type="text" id="new-tags" placeholder="LLM, Attention" autocomplete="off">
+                    <span>标签</span>
+                    <input type="text" id="new-tags" autocomplete="off">
                 </label>
                 <p class="ed-form-error" id="new-draft-error" hidden></p>
             </div>
             <div class="ed-modal-foot">
                 <button type="button" class="ed-secondary-btn" data-close-modal>取消</button>
-                <button type="submit" class="ed-primary-btn">创建并开始写作</button>
+                <button type="submit" class="ed-primary-btn">创建</button>
             </div>
         </form>
     </div>
@@ -271,42 +268,31 @@
     <section class="ed-auth-gate" id="remote-auth-gate" aria-label="管理员登录" hidden>
         <div class="ed-auth-card">
             <div class="ed-auth-header">
-                <img src="/icons/deceleration.png" alt="" width="34" height="34">
-                <div>
-                    <h1>慢变量 · 写作台</h1>
-                    <p>远程编辑仅对博客管理员开放，请验证账号与密码后继续</p>
-                </div>
+                <img src="/icons/deceleration.png" alt="" width="28" height="28">
+                <h1>慢变量 · 写作台</h1>
             </div>
             <form class="ed-auth-form" id="remote-login-form" novalidate>
                 <label class="ed-field">
-                    <span>管理员账号</span>
-                    <input type="text" id="login-username" name="username" autocomplete="username" required placeholder="输入管理员 GitHub 用户名">
+                    <span>账号</span>
+                    <input type="text" id="login-username" name="username" autocomplete="username" required>
                 </label>
                 <label class="ed-field">
-                    <span>管理密码（GitHub Fine-grained Token）</span>
+                    <span>密码</span>
                     <div class="ed-password-wrap">
-                        <input type="password" id="login-password" name="password" autocomplete="current-password" required placeholder="输入具备本仓库写权限的 Token">
-                        <button type="button" class="ed-password-toggle" id="login-password-toggle" aria-label="显示或隐藏密码" title="显示或隐藏密码">显示</button>
+                        <input type="password" id="login-password" name="password" autocomplete="current-password" required>
+                        <button type="button" class="ed-password-toggle" id="login-password-toggle" aria-label="显示或隐藏密码">显示</button>
                     </div>
                 </label>
                 <label class="ed-checkbox-field ed-auth-remember">
                     <input type="checkbox" id="login-remember" checked>
-                    <span>在当前标签页保持登录（关闭标签页自动清除）</span>
+                    <span>保持登录</span>
                 </label>
                 <p class="ed-form-error" id="remote-login-error" hidden></p>
                 <div class="ed-auth-actions">
-                    <button type="submit" class="ed-primary-btn ed-auth-submit" id="login-submit-btn">登录写作台</button>
+                    <button type="submit" class="ed-primary-btn ed-auth-submit" id="login-submit-btn">登录</button>
                     <a class="ed-secondary-btn ed-auth-back" id="login-back-link" href="../index.html">返回博客</a>
                 </div>
             </form>
-            <details class="ed-auth-guide">
-                <summary>如何获取管理密码？（仅需 30 秒，无需注册第三方平台）</summary>
-                <ol>
-                    <li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub Fine-grained Token 页面 ↗</a></li>
-                    <li><strong>Repository access</strong> 选择 <code>Only select repositories</code> → 勾选本博客仓库</li>
-                    <li><strong>Repository permissions</strong> 仅将 <code>Contents</code> 设为 <code>Read and write</code>，生成后复制填入上方密码框（浏览器密码管理器可直接记住，后续一键自动填充）</li>
-                </ol>
-            </details>
         </div>
     </section>
 

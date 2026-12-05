@@ -20,6 +20,7 @@ if (typeof globalThis.File === 'undefined') {
 
 const { marked } = require('marked');
 const cheerio = require('cheerio');
+const { normalizeAlignedTags } = require('../editor/markdown-utils');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const POSTS_DIR = path.join(ROOT_DIR, 'posts');
@@ -835,12 +836,18 @@ function restoreMathSegments(html, placeholders) {
         return html;
     }
 
-    let restored = html;
-    for (const [key, value] of placeholders.entries()) {
-        const pattern = new RegExp(escapeRegExp(key), 'g');
-        restored = restored.replace(pattern, () => String(value).replace(/</g, '&lt;').replace(/>/g, '&gt;'));
-    }
-    return restored;
+    const restore = (key, inCode) => {
+        const raw = placeholders.get(key);
+        if (raw === undefined) return key;
+        const math = inCode ? raw : normalizeAlignedTags(raw);
+        return math.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    };
+    return html.replace(/<code\b[^>]*>[\s\S]*?<\/code>|@@MATH\d+@@/gi, (match) => {
+        if (match.startsWith('<')) {
+            return match.replace(/@@MATH\d+@@/g, (key) => restore(key, true));
+        }
+        return restore(match, false);
+    });
 }
 
 function normalizeMathBlocks(html) {
@@ -1046,10 +1053,6 @@ function escapeAttribute(value) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
-}
-
-function escapeRegExp(value) {
-    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function createHeadingSlugger() {

@@ -345,6 +345,35 @@ test('public site build output never includes local editor assets or server scri
     assert.match(editHtml, /integrity="sha384-/);
     assert.match(editHtml, /src="\.\/github-adapter\.js/);
     assert.doesNotMatch(editHtml, /__EDITOR_TOKEN__|editor-token|editor-server/);
+    assert.doesNotMatch(editHtml, /如何获取管理密码|GitHub Fine-grained Token|ed-auth-guide/);
+});
+
+test('local and remote previews handle tagged VAE equations and leave code examples literal', async () => {
+    const { renderMarkdown } = require('../scripts/create-post-from-markdown');
+    const { renderRemoteMarkdownPreview, createGitHubRemoteAdapter } = require('../editor/github-adapter');
+    const { marked } = require('marked');
+    const { load } = require('cheerio');
+    const equation = String.raw`$$
+\begin{aligned}
+f(x) &= x \\
+     &= y \tag{5.2}
+\end{aligned}
+$$`;
+    const body = [equation, '```tex\n' + equation + '\n```', '正文 VAE'].join('\n\n');
+    const remote = renderRemoteMarkdownPreview(body, { markdownItFactory: () => ({ render: marked.parse }) });
+    for (const html of [renderMarkdown(body), remote]) {
+        const $ = load(html);
+        assert.equal($('code').text().trim(), equation);
+        $('pre').remove();
+        assert.match($.root().text(), /\\end\{aligned\}\s*\\tag\{5\.2\}/);
+    }
+
+    const adapter = createGitHubRemoteAdapter({ owner: 'demo', repo: 'blog' });
+    for (const [text, expected] of [[body, 3], ['', 0]]) {
+        const preview = await adapter.request('/api/preview', { method: 'POST', body: JSON.stringify({ body: text }) });
+        assert.equal(preview.wordCount, expected);
+        assert.equal(preview.wordCount, estimateReadingStats(text).wordCount);
+    }
 });
 
 test('remote GitHub adapter enforces admin auth, YAML round-trip, image checks, and publish commits', async () => {

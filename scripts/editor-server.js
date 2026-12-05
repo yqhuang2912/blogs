@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const matter = require('gray-matter');
 const cheerio = require('cheerio');
+const { estimateReadingStats } = require('../editor/markdown-utils');
 
 const {
     normalizeSlug,
@@ -247,22 +248,6 @@ function rewritePreviewImageUrls(html) {
     });
 
     return root.html() || '';
-}
-
-function estimateReadingStats(markdownBody) {
-    const stripped = String(markdownBody ?? '')
-        .replace(/```[\s\S]*?```/g, ' ')
-        .replace(/\$\$[\s\S]*?\$\$/g, ' ')
-        .replace(/\\\[[\s\S]*?\\\]/g, ' ')
-        .replace(/\$[^$\n]+\$/g, ' ');
-    const eqCount = (String(markdownBody ?? '').match(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g) || []).length;
-    const cjkCount = (stripped.match(/[\u4e00-\u9fff]/g) || []).length;
-    const latinWords = (stripped.replace(/[\u4e00-\u9fff]/g, ' ').match(/[a-zA-Z0-9_]+/g) || []).length;
-    const wordCount = cjkCount + latinWords;
-    const readingMinutes = wordCount < 30 && eqCount === 0
-        ? 1
-        : Math.max(1, Math.round((cjkCount / 360) + (latinWords / 220) + (eqCount * 0.25)));
-    return { wordCount, cjkCount, latinWords, eqCount, readingMinutes };
 }
 
 function detectImageTypeFromBuffer(buffer) {
@@ -819,7 +804,7 @@ function createEditorServer(options = {}) {
                         sendJson(res, 200, {
                             ok: false,
                             needsConfirm: true,
-                            message: '当前文档仍标记为草稿（draft: true），是否将其改为可发布状态并立即发布？',
+                            message: '取消草稿标记并发布这篇文章？',
                         });
                         return;
                     }

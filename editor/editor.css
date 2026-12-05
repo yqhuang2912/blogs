@@ -13,6 +13,10 @@ body.editor-app {
     line-height: 1.5;
 }
 
+body.editor-app [hidden] {
+    display: none !important;
+}
+
 .ed-topbar {
     flex: 0 0 50px;
     display: flex;
@@ -779,6 +783,7 @@ body.editor-app {
 .ed-pane-preview {
     flex: 1 1 50%;
     overflow-y: auto;
+    overflow-anchor: none;
     background: var(--bg-surface-subtle);
     padding: 20px 24px 48px;
 }
@@ -824,6 +829,15 @@ body.editor-app {
 
 .ed-textarea::placeholder {
     color: var(--ink-subtle);
+}
+
+.ed-scroll-measure {
+    position: absolute;
+    inset: 0 auto auto 0;
+    visibility: hidden;
+    pointer-events: none;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
 }
 
 .ed-drop-overlay {
@@ -1031,8 +1045,7 @@ body.editor-app {
 }
 
 @media (max-width: 900px) {
-    .ed-file-pill,
-    .ed-hint {
+    .ed-file-pill {
         display: none;
     }
 
@@ -1098,34 +1111,27 @@ body.editor-app.is-remote-locked .ed-shell {
 
 .ed-auth-card {
     width: 100%;
-    max-width: 440px;
+    max-width: 380px;
     background: var(--bg-surface);
     border: 1px solid var(--border-surface);
     border-radius: 12px;
-    padding: 26px 26px 22px;
+    padding: 26px 26px 24px;
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
 }
 
 .ed-auth-header {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 20px;
+    gap: 10px;
+    margin-bottom: 18px;
 }
 
 .ed-auth-header h1 {
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 700;
     color: var(--ink-primary);
-    margin: 0 0 3px 0;
-    line-height: 1.3;
-}
-
-.ed-auth-header p {
-    font-size: 12.5px;
-    color: var(--ink-muted);
     margin: 0;
-    line-height: 1.5;
+    line-height: 1.3;
 }
 
 .ed-auth-form {
@@ -1187,42 +1193,4 @@ body.editor-app.is-remote-locked .ed-shell {
     align-items: center;
     justify-content: center;
     text-decoration: none;
-}
-
-.ed-auth-guide {
-    margin-top: 18px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border-hairline);
-    font-size: 12px;
-    color: var(--ink-muted);
-    line-height: 1.65;
-}
-
-.ed-auth-guide summary {
-    cursor: pointer;
-    color: var(--link-sidebar);
-    font-weight: 600;
-    user-select: none;
-}
-
-.ed-auth-guide ol {
-    margin: 10px 0 0 18px;
-    padding: 0;
-}
-
-.ed-auth-guide li {
-    margin-bottom: 5px;
-}
-
-.ed-auth-guide code {
-    font-family: var(--code-font-family);
-    font-size: 11.5px;
-    padding: 1px 4px;
-    border-radius: 3px;
-    background: var(--bg-surface-subtle);
-    color: var(--ink-primary);
-}
-
-.ed-auth-guide a {
-    color: var(--link-sidebar);
 }

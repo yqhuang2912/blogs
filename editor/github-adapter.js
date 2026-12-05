@@ -1,4 +1,7 @@
 (function (globalScope) {
+    const { estimateReadingStats, normalizeAlignedTags } = typeof module !== 'undefined' && module.exports
+        ? require('./markdown-utils')
+        : globalScope.BlogMarkdownUtils;
     const CANONICAL_CATEGORIES = ['计算成像', '人工智能', '工程实践', '数学研究'];
     const SESSION_STORAGE_KEY = 'blogs-remote-editor-session-v1';
     const MAX_IMAGE_BINARY_BYTES = 10 * 1024 * 1024;
@@ -343,7 +346,7 @@
     function restoreMathTokens(html, tokens) {
         return String(html ?? '').replace(/@@BLOGMATHTOKEN(\d+)@@/g, (_, idxStr) => {
             const raw = tokens[Number(idxStr)];
-            return raw === undefined ? '' : escapeMathHtml(raw);
+            return raw === undefined ? '' : escapeMathHtml(normalizeAlignedTags(raw));
         });
     }
 
@@ -525,10 +528,10 @@
             const cleanUser = String(username ?? '').trim();
             const cleanToken = String(password ?? '').trim();
             if (!cleanUser) {
-                throw new Error('请输入管理员账号');
+                throw new Error('请输入账号');
             }
             if (!cleanToken) {
-                throw new Error('请输入管理密码（GitHub Fine-grained Token）');
+                throw new Error('请输入密码');
             }
             if (cleanUser.toLowerCase() !== String(adminUsername).toLowerCase()) {
                 throw new Error('管理员账号不匹配');
@@ -539,7 +542,7 @@
                 userInfo = await ghRequest('/user', { tokenOverride: cleanToken });
             } catch (error) {
                 if (error.status === 401) {
-                    throw new Error('密码无效或已过期，请检查 GitHub Token');
+                    throw new Error('密码无效或已过期');
                 }
                 throw error;
             }
@@ -559,7 +562,7 @@
             }
 
             if (!repoInfo?.permissions?.push) {
-                throw new Error(`该凭证对 ${owner}/${repo} 缺少写入权限，请确认已开启 Contents: Read and write`);
+                throw new Error(`该凭证对 ${owner}/${repo} 缺少写入权限`);
             }
 
             session = {
@@ -851,7 +854,7 @@
                 return {
                     ok: false,
                     needsConfirm: true,
-                    message: '当前文档仍标记为草稿（draft: true），是否取消草稿标记并触发线上自动编译与发布？',
+                    message: '取消草稿标记并发布这篇文章？',
                 };
             }
 
@@ -921,13 +924,14 @@
             const body = options.body ? JSON.parse(options.body) : {};
 
             if (pathname === '/api/preview' && method === 'POST') {
-                const html = renderRemoteMarkdownPreview(body.body || '', {
+                const markdown = body.body || '';
+                const html = renderRemoteMarkdownPreview(markdown, {
                     owner,
                     repo,
                     branch,
                     blobUrlMap,
                 });
-                return { html };
+                return { html, ...estimateReadingStats(markdown) };
             }
             if (pathname === '/api/drafts' && method === 'GET') {
                 return handleListDrafts();
@@ -976,6 +980,7 @@
         decodeUtf8Base64,
         detectImageTypeFromBytes,
         encodeUtf8Base64,
+        normalizeAlignedTags,
         normalizeSlug,
         parseDataUrlImage,
         preprocessCjkBold,

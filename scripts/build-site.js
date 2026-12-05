@@ -749,6 +749,7 @@ async function optimizeHtml() {
 function buildRemoteEditorHtml(templateHtml, {
     styleHash = '',
     editorCssHash = '',
+    markdownUtilsHash = '',
     adapterJsHash = '',
     editorJsHash = '',
     repo = REMOTE_EDITOR_REPO,
@@ -766,6 +767,7 @@ function buildRemoteEditorHtml(templateHtml, {
     const remoteScripts = [
         `<script src="${MARKDOWN_IT_URL}" integrity="${MARKDOWN_IT_INTEGRITY}" crossorigin="anonymous"></script>`,
         `<script src="${DOMPURIFY_URL}" integrity="${DOMPURIFY_INTEGRITY}" crossorigin="anonymous"></script>`,
+        `<script src="./markdown-utils.js${markdownUtilsHash ? `?v=${markdownUtilsHash}` : ''}"></script>`,
         `<script src="./github-adapter.js${adapterJsHash ? `?v=${adapterJsHash}` : ''}"></script>`,
         `<script src="./editor.js${editorJsHash ? `?v=${editorJsHash}` : ''}"></script>`,
     ].join('\n    ');
@@ -788,9 +790,10 @@ async function buildRemoteEditorBundle({ styleHash = '' } = {}) {
     const editOutDir = path.join(OUTPUT, 'edit');
     await fs.mkdir(editOutDir, { recursive: true });
 
-    const [indexTpl, editorCss, adapterJs, editorJs] = await Promise.all([
+    const [indexTpl, editorCss, markdownUtils, adapterJs, editorJs] = await Promise.all([
         fs.readFile(path.join(editorSrcDir, 'index.html'), 'utf8'),
         fs.readFile(path.join(editorSrcDir, 'editor.css'), 'utf8'),
+        fs.readFile(path.join(editorSrcDir, 'markdown-utils.js'), 'utf8'),
         fs.readFile(path.join(editorSrcDir, 'github-adapter.js'), 'utf8'),
         fs.readFile(path.join(editorSrcDir, 'editor.js'), 'utf8'),
     ]);
@@ -803,6 +806,7 @@ async function buildRemoteEditorBundle({ styleHash = '' } = {}) {
     const remoteHtml = buildRemoteEditorHtml(indexTpl, {
         styleHash,
         editorCssHash,
+        markdownUtilsHash: shortHash(markdownUtils),
         adapterJsHash,
         editorJsHash,
     });
@@ -810,6 +814,7 @@ async function buildRemoteEditorBundle({ styleHash = '' } = {}) {
     await Promise.all([
         fs.writeFile(path.join(editOutDir, 'index.html'), remoteHtml, 'utf8'),
         fs.writeFile(path.join(editOutDir, 'editor.css'), editorCss, 'utf8'),
+        fs.writeFile(path.join(editOutDir, 'markdown-utils.js'), markdownUtils, 'utf8'),
         fs.writeFile(path.join(editOutDir, 'github-adapter.js'), adapterJs, 'utf8'),
         fs.writeFile(path.join(editOutDir, 'editor.js'), editorJs, 'utf8'),
     ]);
