@@ -3,6 +3,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
+const cheerio = require('cheerio');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT = path.join(ROOT, '_site');
@@ -17,6 +18,136 @@ const PUBLIC_ENTRIES = [
 ];
 const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js';
 const MATHJAX_INTEGRITY = 'sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei';
+const SITE_DESCRIPTION = '慢变量 — 慢下来，想明白。记录计算成像、人工智能、工程实践与数学推导的长期思考。';
+const THEME_INIT_SCRIPT = '<script>(function(){try{var t=localStorage.getItem("blog-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})();</script>';
+const PRECONNECT_TAG = '<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>';
+
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => {
+        switch (char) {
+            case '&': return '&amp;';
+            case '<': return '&lt;';
+            case '>': return '&gt;';
+            case '"': return '&quot;';
+            case '\'': return '&#39;';
+            default: return char;
+        }
+    });
+}
+
+function stripMathAndNormalize(text) {
+    return String(text ?? '')
+        .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+        .replace(/\$[^$\n]+\$/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function stripTagsToText(html) {
+    if (!html) {
+        return '';
+    }
+    const $ = cheerio.load(`<div>${html}</div>`);
+    $('script, style').remove();
+    return stripMathAndNormalize($.root().text());
+}
+
+function truncateDescription(text, maxLength = 150) {
+    const clean = String(text ?? '').trim();
+    if (!clean) {
+        return SITE_DESCRIPTION;
+    }
+    if (clean.length <= maxLength) {
+        return clean;
+    }
+    return `${clean.slice(0, maxLength - 1).trim()}…`;
+}
+
+function sanitizeClassNames(value, fallback) {
+    const names = String(value ?? '')
+        .split(/\s+/)
+        .filter((name) => /^[a-z0-9_-]+$/i.test(name));
+    return names.length ? names.join(' ') : fallback;
+}
+
+function resolveComponentLink(link, rootPrefix) {
+    if (!link) {
+        return '';
+    }
+    if (/^(?:https?:|mailto:|\/\/|#)/i.test(link)) {
+        return link;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(link)) {
+        return '';
+    }
+    return `${rootPrefix}${link}`;
+}
+
+async function resolveRealPathInside(allowedRoot, candidatePath) {
+    try {
+        const realRoot = await fs.realpath(allowedRoot);
+        const realTarget = await fs.realpath(candidatePath);
+        const rel = path.relative(realRoot, realTarget);
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+            return null;
+        }
+        return realTarget;
+    } catch {
+        return null;
+    }
+}
+
+function parseImageDimensions(buffer) {
+    if (!buffer || buffer.length < 24) {
+        return null;
+    }
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47) {
+        const width = buffer.readUInt32BE(16);
+        const height = buffer.readUInt32BE(20);
+        return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (buffer[0] === 0xFF && buffer[1] === 0xD8) {
+        let offset = 2;
+        while (offset + 9 < buffer.length) {
+            if (buffer[offset] !== 0xFF) {
+                offset += 1;
+                continue;
+            }
+            const marker = buffer[offset + 1];
+            if (marker === 0xD8 || marker === 0xD9 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
+                offset += 2;
+                continue;
+            }
+            const length = buffer.readUInt16BE(offset + 2);
+            if (length < 2 || offset + 2 + length > buffer.length) {
+                break;
+            }
+            if ((marker >= 0xC0 && marker <= 0xC3) || (marker >= 0xC5 && marker <= 0xC7)
+                || (marker >= 0xC9 && marker <= 0xCB) || (marker >= 0xCD && marker <= 0xCF)) {
+                const height = buffer.readUInt16BE(offset + 5);
+                const width = buffer.readUInt16BE(offset + 7);
+                return width > 0 && height > 0 ? { width, height } : null;
+            }
+            offset += 2 + length;
+        }
+    }
+    return null;
+}
+
+async function getImageDimensionsCached(filePath, cache) {
+    if (cache.has(filePath)) {
+        return cache.get(filePath);
+    }
+    try {
+        const buf = await fs.readFile(filePath);
+        const dims = parseImageDimensions(buf);
+        cache.set(filePath, dims);
+        return dims;
+    } catch {
+        cache.set(filePath, null);
+        return null;
+    }
+}
 
 async function listHtmlFiles(directory) {
     const entries = await fs.readdir(directory, { withFileTypes: true });
@@ -24,12 +155,305 @@ async function listHtmlFiles(directory) {
     for (const entry of entries) {
         const target = path.join(directory, entry.name);
         if (entry.isDirectory()) {
+            if (entry.name === 'partials') {
+                continue;
+            }
             files.push(...await listHtmlFiles(target));
         } else if (entry.name.endsWith('.html')) {
             files.push(target);
         }
     }
     return files;
+}
+
+function buildCategoryHref(rootPrefix, category) {
+    const base = rootPrefix ? `${rootPrefix}index.html` : 'index.html';
+    return category ? `${base}?category=${encodeURIComponent(category)}` : base;
+}
+
+function buildTagHref(rootPrefix, tag) {
+    const base = rootPrefix ? `${rootPrefix}index.html` : 'index.html';
+    return tag ? `${base}?tag=${encodeURIComponent(tag)}` : base;
+}
+
+function buildStructuredMetaHtml(metadata, rootPrefix) {
+    if (!metadata) {
+        return '';
+    }
+    const segments = [];
+    const categories = Array.isArray(metadata.categories) ? metadata.categories.filter(Boolean) : [];
+    if (categories.length) {
+        const links = categories
+            .map((category) => `<a href="${escapeHtml(buildCategoryHref(rootPrefix, category))}">${escapeHtml(category)}</a>`)
+            .join('、');
+        segments.push(`<span class="meta-item meta-categories">分类：${links}</span>`);
+    }
+    const tags = Array.isArray(metadata.tags) ? metadata.tags.filter(Boolean) : [];
+    if (tags.length) {
+        const links = tags
+            .map((tag) => `<a href="${escapeHtml(buildTagHref(rootPrefix, tag))}">${escapeHtml(tag)}</a>`)
+            .join('、');
+        segments.push(`<span class="meta-item meta-tags">标签：${links}</span>`);
+    }
+    return segments.join(' <span class="meta-divider">|</span> ');
+}
+
+function renderPostHeaderTemplate(template, attrs, metadata, rootPrefix) {
+    const titleText = attrs['data-title'] || metadata?.title || '';
+    const requestedHeading = (attrs['data-heading'] || 'h2').toLowerCase();
+    const headingTag = /^h[1-6]$/.test(requestedHeading) ? requestedHeading : 'h2';
+    const metaClass = sanitizeClassNames(attrs['data-meta-class'], 'post-meta');
+    const hasTitleClass = Object.prototype.hasOwnProperty.call(attrs, 'data-title-class');
+    const titleClass = sanitizeClassNames(hasTitleClass ? attrs['data-title-class'] : 'post-title', '');
+    const headingClassAttr = titleClass ? ` class="${titleClass}"` : '';
+    const titleElement = `<${headingTag}${headingClassAttr}>${escapeHtml(titleText)}</${headingTag}>`;
+    const metaHtml = buildStructuredMetaHtml(metadata, rootPrefix);
+
+    const replacements = {
+        ROOT: rootPrefix,
+        DAY: escapeHtml(attrs['data-day'] || metadata?.day || ''),
+        MONTH: escapeHtml(attrs['data-month'] || metadata?.month || ''),
+        TITLE: escapeHtml(titleText),
+        TITLE_ELEMENT: titleElement,
+        META_CLASS: metaClass,
+        META: metaHtml,
+    };
+
+    return Object.entries(replacements).reduce(
+        (acc, [key, value]) => acc.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), () => value),
+        template,
+    ).trim();
+}
+
+function renderPostNavigationTemplate(template, currentPost, sortedPosts, rootPrefix) {
+    if (!currentPost || !Array.isArray(sortedPosts)) {
+        return null;
+    }
+    const currentIndex = sortedPosts.findIndex((post) => String(post.id) === String(currentPost.id));
+    if (currentIndex === -1) {
+        return null;
+    }
+    const prevPost = currentIndex > 0 ? sortedPosts[currentIndex - 1] : null;
+    const nextPost = currentIndex < sortedPosts.length - 1 ? sortedPosts[currentIndex + 1] : null;
+
+    const prevHref = prevPost ? resolveComponentLink(prevPost.link, rootPrefix) : '';
+    const nextHref = nextPost ? resolveComponentLink(nextPost.link, rootPrefix) : '';
+
+    const prevLink = prevPost && prevHref
+        ? `<span class="prev-post">上一篇：<a href="${escapeHtml(prevHref)}">${escapeHtml(prevPost.title)}</a></span>`
+        : '';
+    const nextLink = nextPost && nextHref
+        ? `<span class="next-post">下一篇：<a href="${escapeHtml(nextHref)}">${escapeHtml(nextPost.title)}</a></span>`
+        : '';
+
+    return template
+        .replace(/\{\{PREV_POST_LINK\}\}/g, () => prevLink)
+        .replace(/\{\{NEXT_POST_LINK\}\}/g, () => nextLink)
+        .trim();
+}
+
+function extractPostDescription($, manifestPost) {
+    if (manifestPost && Array.isArray(manifestPost.summary) && manifestPost.summary.length) {
+        const text = manifestPost.summary.map((item) => stripTagsToText(item?.html)).filter(Boolean).join(' ');
+        if (text) {
+            return truncateDescription(text);
+        }
+    }
+    const contentEl = $('.single-post-content').first();
+    if (contentEl.length) {
+        const clone = contentEl.clone();
+        clone.find('script, style').remove();
+        const text = stripMathAndNormalize(clone.text());
+        if (text) {
+            return truncateDescription(text);
+        }
+    }
+    return SITE_DESCRIPTION;
+}
+
+function injectHeadEnhancements($, { title, description, ogType }) {
+    const head = $('head').first();
+    if (!head.length) {
+        return;
+    }
+    const anchor = head.find('link[rel="stylesheet"]').first();
+    const insertNode = (node) => {
+        if (anchor.length) {
+            anchor.before(node);
+            anchor.before('\n    ');
+        } else {
+            head.append('\n    ');
+            head.append(node);
+        }
+    };
+
+    if (!head.find('meta[name="description"]').length) {
+        insertNode($('<meta>').attr({ name: 'description', content: description }));
+    }
+    if (!head.find('meta[property="og:title"]').length) {
+        insertNode($('<meta>').attr({ property: 'og:type', content: ogType }));
+        insertNode($('<meta>').attr({ property: 'og:title', content: title }));
+        insertNode($('<meta>').attr({ property: 'og:description', content: description }));
+    }
+    if (!head.find('link[rel="preconnect"][href="https://cdn.jsdelivr.net"]').length) {
+        insertNode($(PRECONNECT_TAG));
+    }
+    const hasThemeInit = head.find('script').toArray().some((el) => $(el).html()?.includes('blog-theme'));
+    if (!hasThemeInit) {
+        insertNode($(THEME_INIT_SCRIPT));
+    }
+}
+
+async function transformHtmlDocument(html, {
+    fileDir,
+    rootPrefix,
+    isPostPage,
+    outputDir,
+    partialsDir,
+    postHeaderTemplate,
+    postNavTemplate,
+    sortedPosts,
+    postById,
+    scriptHash,
+    styleHash,
+    dimCache,
+}) {
+    const $ = cheerio.load(html);
+
+    let metadata = null;
+    const metaScript = $('#post-metadata').first();
+    if (metaScript.length) {
+        try {
+            metadata = JSON.parse(metaScript.text().trim());
+        } catch {
+            metadata = null;
+        }
+    }
+    const manifestPost = metadata ? postById.get(String(metadata.id)) : null;
+
+    // 1. 先提取正文摘要描述（在组件替换前保证结构完整）
+    const pageTitle = $('title').first().text().trim() || '慢变量';
+    const description = isPostPage ? extractPostDescription($, manifestPost) : SITE_DESCRIPTION;
+
+    // 2. 构建期安全内联 partials（严格限定在 partials/ 目录并防 symlink 逃逸）
+    const includeNodes = $('[data-include]').toArray();
+    for (const node of includeNodes) {
+        const ref = $(node).attr('data-include');
+        if (!ref) {
+            continue;
+        }
+        const resolved = await resolveRealPathInside(partialsDir, path.resolve(fileDir, ref));
+        if (!resolved) {
+            continue;
+        }
+        try {
+            let partial = await fs.readFile(resolved, 'utf8');
+            partial = partial.replace(/\{\{ROOT\}\}/g, rootPrefix).trim();
+            $(node).replaceWith(partial);
+        } catch {
+            // 保留占位节点供客户端降级处理
+        }
+    }
+
+    // 3. 构建期安全内联文章页 post-header 与 post-navigation（缺失元数据时保留占位节点）
+    if (isPostPage && metadata) {
+        $('[data-component="post-header"]').each((_, node) => {
+            const attrs = node.attribs || {};
+            const rendered = renderPostHeaderTemplate(postHeaderTemplate, attrs, metadata, rootPrefix);
+            $(node).replaceWith(rendered);
+        });
+        $('[data-component="post-navigation"]').each((_, node) => {
+            const rendered = renderPostNavigationTemplate(postNavTemplate, metadata, sortedPosts, rootPrefix);
+            if (rendered !== null) {
+                $(node).replaceWith(rendered);
+            }
+        });
+    }
+
+    // 4. 锁定 MathJax SRI + 资源内容哈希缓存破坏
+    $('script#MathJax-script').each((_, node) => {
+        const src = $(node).attr('src') || '';
+        if (src === 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js') {
+            $(node).attr({
+                src: MATHJAX_URL,
+                integrity: MATHJAX_INTEGRITY,
+                crossorigin: 'anonymous',
+            });
+        }
+    });
+    if (scriptHash) {
+        $('script[src]').each((_, node) => {
+            const src = $(node).attr('src') || '';
+            if (/^(?:\.\.\/)?script\.js(?:\?.*)?$/.test(src)) {
+                $(node).attr('src', `${src.split('?', 1)[0]}?v=${scriptHash}`);
+            }
+        });
+    }
+    if (styleHash) {
+        $('link[rel="stylesheet"][href]').each((_, node) => {
+            const href = $(node).attr('href') || '';
+            if (/^(?:\.\.\/)?styles\.css(?:\?.*)?$/.test(href)) {
+                $(node).attr('href', `${href.split('?', 1)[0]}?v=${styleHash}`);
+            }
+        });
+    }
+
+    // 5. 注入 SEO/OG、preconnect 与首屏零闪白主题脚本
+    injectHeadEnhancements($, {
+        title: pageTitle,
+        description,
+        ogType: isPostPage ? 'article' : 'website',
+    });
+
+    // 6. 为图片补齐 lazy/decoding 与基于像素尺寸的固有宽高（校验 realpath 且忽略百分比尺寸）
+    const imgNodes = $('img').toArray();
+    for (const node of imgNodes) {
+        const $img = $(node);
+        if (!$img.attr('loading')) {
+            $img.attr('loading', 'lazy');
+        }
+        if (!$img.attr('decoding')) {
+            $img.attr('decoding', 'async');
+        }
+
+        const src = $img.attr('src') || '';
+        const widthAttr = $img.attr('width');
+        const heightAttr = $img.attr('height');
+        if (!src || /^(?:https?:|data:|\/\/)/i.test(src) || (widthAttr && heightAttr)) {
+            continue;
+        }
+        const cleanSrc = src.split(/[?#]/, 1)[0];
+        const realImgPath = await resolveRealPathInside(outputDir, path.resolve(fileDir, cleanSrc));
+        if (!realImgPath) {
+            continue;
+        }
+        const dims = await getImageDimensionsCached(realImgPath, dimCache);
+        if (!dims) {
+            continue;
+        }
+
+        const pixelRe = /^\d+(?:\.\d+)?(?:px)?$/i;
+        if (widthAttr && !heightAttr) {
+            if (pixelRe.test(widthAttr.trim())) {
+                const w = Number.parseFloat(widthAttr);
+                if (w > 0) {
+                    $img.attr('height', String(Math.round((w * dims.height) / dims.width)));
+                }
+            }
+        } else if (!widthAttr && heightAttr) {
+            if (pixelRe.test(heightAttr.trim())) {
+                const h = Number.parseFloat(heightAttr);
+                if (h > 0) {
+                    $img.attr('width', String(Math.round((h * dims.width) / dims.height)));
+                }
+            }
+        } else if (!widthAttr && !heightAttr) {
+            $img.attr('width', String(dims.width));
+            $img.attr('height', String(dims.height));
+        }
+    }
+
+    return $.html();
 }
 
 async function optimizeHtml() {
@@ -42,17 +466,41 @@ async function optimizeHtml() {
         .update(await fs.readFile(path.join(OUTPUT, 'styles.css')))
         .digest('hex')
         .slice(0, 12);
+
+    const manifestRaw = await fs.readFile(path.join(OUTPUT, 'posts', 'manifest.json'), 'utf8');
+    const manifest = JSON.parse(manifestRaw);
+    const sortedPosts = (Array.isArray(manifest.posts) ? manifest.posts : [])
+        .slice()
+        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    const postById = new Map(sortedPosts.map((post) => [String(post.id), post]));
+
+    const partialsDir = path.join(OUTPUT, 'partials');
+    const postHeaderTemplate = await fs.readFile(path.join(partialsDir, 'components', 'post-header.html'), 'utf8');
+    const postNavTemplate = await fs.readFile(path.join(partialsDir, 'components', 'post-navigation.html'), 'utf8');
+    const dimCache = new Map();
+
     for (const file of files) {
-        let html = await fs.readFile(file, 'utf8');
-        html = html.replace(
-            /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/mathjax@3\/es5\/tex-mml-chtml\.js" id="MathJax-script" async><\/script>/g,
-            `<script src="${MATHJAX_URL}" id="MathJax-script" integrity="${MATHJAX_INTEGRITY}" crossorigin="anonymous" async></script>`,
-        );
-        html = html
-            .replace(/(src="(?:\.\.\/)?script\.js)(?:\?[^"\s]*)?"/g, `$1?v=${scriptHash}"`)
-            .replace(/(href="(?:\.\.\/)?styles\.css)(?:\?[^"\s]*)?"/g, `$1?v=${styleHash}"`);
-        html = html.replace(/<img\b(?![^>]*\bloading=)([^>]*)>/gi, '<img loading="lazy" decoding="async"$1>');
-        await fs.writeFile(file, html, 'utf8');
+        const html = await fs.readFile(file, 'utf8');
+        const relPath = path.relative(OUTPUT, file).replace(/\\/g, '/');
+        const isPostPage = relPath.startsWith('posts/');
+        const rootPrefix = isPostPage ? '../' : '';
+
+        const transformed = await transformHtmlDocument(html, {
+            fileDir: path.dirname(file),
+            rootPrefix,
+            isPostPage,
+            outputDir: OUTPUT,
+            partialsDir,
+            postHeaderTemplate,
+            postNavTemplate,
+            sortedPosts,
+            postById,
+            scriptHash,
+            styleHash,
+            dimCache,
+        });
+
+        await fs.writeFile(file, transformed, 'utf8');
     }
 }
 
@@ -74,7 +522,20 @@ async function main() {
     console.log(`Built public site with ${PUBLIC_ENTRIES.length} entries in _site/.`);
 }
 
-main().catch((error) => {
-    console.error(error.message);
-    process.exit(1);
-});
+if (require.main === module) {
+    main().catch((error) => {
+        console.error(error.message);
+        process.exit(1);
+    });
+}
+
+module.exports = {
+    buildStructuredMetaHtml,
+    extractPostDescription,
+    injectHeadEnhancements,
+    parseImageDimensions,
+    renderPostHeaderTemplate,
+    renderPostNavigationTemplate,
+    resolveComponentLink,
+    transformHtmlDocument,
+};

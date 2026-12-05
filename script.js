@@ -2593,12 +2593,69 @@ async function typesetMath(container) {
     }
 }
 
-function fitDisplayMath(root = document) {
+function removeMathExpandToggle(math) {
+    const next = math?.nextElementSibling;
+    if (next && next.classList.contains('math-expand-row')) {
+        next.remove();
+    }
+}
+
+function syncMathExpandToggle(math, isTightScaled) {
+    if (!math || !math.parentNode) {
+        return;
+    }
+    if (!isTightScaled && !math.classList.contains('is-expanded-scroll')) {
+        removeMathExpandToggle(math);
+        return;
+    }
+    let row = math.nextElementSibling;
+    if (!row || !row.classList.contains('math-expand-row')) {
+        row = document.createElement('div');
+        row.className = 'math-expand-row';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'math-expand-btn';
+        btn.addEventListener('click', () => {
+            const expanded = math.classList.toggle('is-expanded-scroll');
+            if (expanded) {
+                math.style.removeProperty('transform');
+                math.style.removeProperty('transform-origin');
+                math.style.removeProperty('width');
+                math.style.removeProperty('margin-bottom');
+                btn.textContent = '收起缩放视图';
+                btn.setAttribute('aria-pressed', 'true');
+            } else {
+                btn.setAttribute('aria-pressed', 'false');
+                fitDisplayMath(math.parentElement || document);
+            }
+        });
+        row.appendChild(btn);
+        math.parentNode.insertBefore(row, math.nextSibling);
+    }
+    const btn = row.querySelector('.math-expand-btn');
+    if (btn) {
+        const expanded = math.classList.contains('is-expanded-scroll');
+        btn.textContent = expanded ? '收起缩放视图' : '展开原尺寸滑动查看';
+        btn.setAttribute('aria-pressed', String(expanded));
+    }
+}
+
+function fitDisplayMath(root = document, { forceFit = false } = {}) {
     if (!root || typeof root.querySelectorAll !== 'function') {
         return;
     }
 
     root.querySelectorAll('mjx-container[display="true"]').forEach((math) => {
+        if (math.parentElement?.closest('mjx-container') || math.closest('.eq-popover')) {
+            return;
+        }
+
+        const wasExpanded = math.classList.contains('is-expanded-scroll');
+        if (forceFit && wasExpanded) {
+            math.dataset.restoreExpanded = 'true';
+            math.classList.remove('is-expanded-scroll');
+        }
+
         math.style.removeProperty('transform');
         math.style.removeProperty('transform-origin');
         math.style.removeProperty('width');
@@ -2614,16 +2671,25 @@ function fitDisplayMath(root = document) {
             content?.getBoundingClientRect().width || 0,
         );
         if (!parentWidth || mathWidth <= parentWidth) {
+            math.classList.remove('is-expanded-scroll');
+            delete math.dataset.restoreExpanded;
+            removeMathExpandToggle(math);
             return;
         }
 
         const scale = parentWidth / mathWidth;
+        if (!forceFit && math.classList.contains('is-expanded-scroll')) {
+            syncMathExpandToggle(math, true);
+            return;
+        }
+
         const naturalHeight = math.getBoundingClientRect().height;
         math.style.width = `${100 / scale}%`;
         math.style.transform = `scale(${scale})`;
         math.style.transformOrigin = 'top left';
         math.style.marginBottom = `${-naturalHeight * (1 - scale)}px`;
         math.dataset.fitScale = scale.toFixed(4);
+        syncMathExpandToggle(math, scale < 0.76);
     });
 
     optimizeInlineMath(root);
@@ -2687,6 +2753,448 @@ function pulseHeadingTarget(target) {
     window.setTimeout(() => heading.classList.remove('heading-highlight'), 1150);
 }
 
+function initEquationReferences() {
+    const contentRoot = document.querySelector('.single-post-content');
+    if (!contentRoot || contentRoot.dataset.eqRefsInitialized === 'true') {
+        return;
+    }
+
+    const mathItems = window.MathJax?.startup?.document?.math;
+    if (!mathItems) {
+        return;
+    }
+
+    const equationMap = new Map();
+    const allocateUniqueId = (base) => {
+        let candidate = base;
+        let suffix = 2;
+        while (document.getElementById(candidate)) {
+            candidate = `${base}-${suffix}`;
+            suffix += 1;
+        }
+        return candidate;
+    };
+
+    const tagRegex = /\\tag\*?\s*(?:\{([^{}]+(?:\{[^{}]*\}[^{}]*)*)\}|([0-9a-zA-Z._-]+))/g;
+    for (const item of mathItems) {
+        const node = item?.typesetRoot;
+        if (!item?.display || !node || !contentRoot.contains(node)) {
+            continue;
+        }
+        if (node.parentElement?.closest('mjx-container')) {
+            continue;
+        }
+        const latex = String(item.math || '').trim();
+        tagRegex.lastIndex = 0;
+        const tags = [];
+        let tagMatch;
+        while ((tagMatch = tagRegex.exec(latex)) !== null) {
+            const rawTag = (tagMatch[1] || tagMatch[2] || '').trim();
+            if (rawTag) {
+                tags.push(rawTag);
+            }
+        }
+        if (!tags.length) {
+            continue;
+        }
+        if (!node.id) {
+            node.id = allocateUniqueId(`eq-${tags[0]}`);
+        }
+        node.dataset.eqNumber = tags[0];
+        node.classList.add('eq-target');
+        tags.forEach((tag) => {
+            if (!equationMap.has(tag)) {
+                equationMap.set(tag, { tag, id: node.id, node, latex });
+            }
+        });
+    }
+
+    if (!equationMap.size) {
+        return;
+    }
+
+    const refPattern = /(?:公式|式子?|损失函数|等式|方程)\s*[（(]([0-9a-zA-Z._-]+)[）)]/g;
+    const skipTags = new Set(['A', 'BUTTON', 'CODE', 'PRE', 'SCRIPT', 'STYLE', 'MJX-CONTAINER', 'SVG', 'TEXTAREA']);
+    const walker = document.createTreeWalker(contentRoot, NodeFilter.SHOW_TEXT);
+    const candidates = [];
+
+    let currentNode = walker.nextNode();
+    while (currentNode) {
+        const text = currentNode.nodeValue;
+        if (text && refPattern.test(text)) {
+            refPattern.lastIndex = 0;
+            let ancestor = currentNode.parentElement;
+            let skip = false;
+            while (ancestor && ancestor !== contentRoot) {
+                if (skipTags.has(ancestor.tagName) || ancestor.classList.contains('heading-copy-btn')) {
+                    skip = true;
+                    break;
+                }
+                ancestor = ancestor.parentElement;
+            }
+            if (!skip) {
+                candidates.push(currentNode);
+            }
+        }
+        currentNode = walker.nextNode();
+    }
+
+    let linkedCount = 0;
+    candidates.forEach((textNode) => {
+        const text = textNode.nodeValue;
+        refPattern.lastIndex = 0;
+        let lastIndex = 0;
+        let match;
+        const fragment = document.createDocumentFragment();
+        let replaced = false;
+
+        while ((match = refPattern.exec(text)) !== null) {
+            const num = match[1];
+            if (!equationMap.has(num)) {
+                continue;
+            }
+            if (match.index > lastIndex) {
+                fragment.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+            }
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'eq-ref';
+            btn.dataset.eqTarget = num;
+            btn.setAttribute('aria-haspopup', 'dialog');
+            btn.setAttribute('aria-expanded', 'false');
+            btn.textContent = match[0];
+            fragment.appendChild(btn);
+            lastIndex = match.index + match[0].length;
+            replaced = true;
+            linkedCount += 1;
+        }
+
+        if (replaced) {
+            if (lastIndex < text.length) {
+                fragment.appendChild(document.createTextNode(text.slice(lastIndex)));
+            }
+            textNode.parentNode.replaceChild(fragment, textNode);
+        }
+    });
+
+    if (!linkedCount) {
+        return;
+    }
+
+    contentRoot.dataset.eqRefsInitialized = 'true';
+
+    let popover = document.getElementById('eq-popover');
+    if (!popover) {
+        popover = document.createElement('div');
+        popover.id = 'eq-popover';
+        popover.className = 'eq-popover';
+        popover.setAttribute('role', 'dialog');
+        popover.setAttribute('aria-label', '公式预览');
+        popover.setAttribute('hidden', '');
+        popover.innerHTML = `
+            <div class="eq-popover-header">
+                <span class="eq-popover-title" data-eq-title></span>
+                <div class="eq-popover-actions">
+                    <button type="button" class="eq-popover-btn" data-eq-copy>复制 LaTeX</button>
+                    <button type="button" class="eq-popover-btn eq-popover-jump" data-eq-jump>定位原式</button>
+                    <button type="button" class="eq-popover-close" data-eq-close aria-label="关闭预览">×</button>
+                </div>
+            </div>
+            <div class="eq-popover-body" data-eq-body></div>
+        `;
+        document.body.appendChild(popover);
+    }
+
+    const titleEl = popover.querySelector('[data-eq-title]');
+    const bodyEl = popover.querySelector('[data-eq-body]');
+    const copyBtn = popover.querySelector('[data-eq-copy]');
+    const jumpBtn = popover.querySelector('[data-eq-jump]');
+    const closeBtn = popover.querySelector('[data-eq-close]');
+
+    let activeTrigger = null;
+    let activeEntry = null;
+    let openTimer = null;
+    let hideTimer = null;
+    let closeTransitionTimer = null;
+    let openRaf = null;
+    let copyTimer = null;
+
+    const clearTimers = () => {
+        window.clearTimeout(openTimer);
+        window.clearTimeout(hideTimer);
+        window.clearTimeout(closeTransitionTimer);
+        if (openRaf) {
+            window.cancelAnimationFrame(openRaf);
+            openRaf = null;
+        }
+    };
+
+    const positionPopover = (trigger) => {
+        if (!trigger || popover.hasAttribute('hidden')) {
+            return;
+        }
+        const margin = 12;
+        const gap = 8;
+        const triggerRect = trigger.getBoundingClientRect();
+        const popRect = popover.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+
+        const spaceAbove = triggerRect.top - margin;
+        const spaceBelow = vh - triggerRect.bottom - margin;
+        const placeAbove = spaceAbove >= popRect.height + gap || spaceAbove > spaceBelow;
+
+        let top = placeAbove
+            ? triggerRect.top - popRect.height - gap
+            : triggerRect.bottom + gap;
+        top = Math.max(margin, Math.min(top, vh - popRect.height - margin));
+
+        let left = triggerRect.left + triggerRect.width / 2 - popRect.width / 2;
+        left = Math.max(margin, Math.min(left, vw - popRect.width - margin));
+
+        popover.classList.toggle('is-above', placeAbove);
+        popover.style.top = `${Math.round(top)}px`;
+        popover.style.left = `${Math.round(left)}px`;
+    };
+
+    const closePopover = ({ restoreFocus = false } = {}) => {
+        clearTimers();
+        const prevTrigger = activeTrigger;
+        if (prevTrigger) {
+            prevTrigger.setAttribute('aria-expanded', 'false');
+        }
+        activeTrigger = null;
+        activeEntry = null;
+
+        if (popover.hasAttribute('hidden')) {
+            return;
+        }
+
+        popover.classList.remove('is-open');
+        const finish = () => {
+            if (!activeTrigger) {
+                popover.setAttribute('hidden', '');
+            }
+        };
+        if (prefersReducedMotion()) {
+            finish();
+        } else {
+            closeTransitionTimer = window.setTimeout(finish, 180);
+        }
+
+        if (restoreFocus && prevTrigger) {
+            prevTrigger.focus({ preventScroll: true });
+        }
+    };
+
+    const openPopover = (trigger, { focusJump = false } = {}) => {
+        const tag = trigger?.dataset.eqTarget;
+        const entry = tag ? equationMap.get(tag) : null;
+        if (!entry) {
+            return;
+        }
+        clearTimers();
+
+        if (activeTrigger && activeTrigger !== trigger) {
+            activeTrigger.setAttribute('aria-expanded', 'false');
+        }
+        activeTrigger = trigger;
+        activeEntry = entry;
+        trigger.setAttribute('aria-expanded', 'true');
+
+        if (titleEl) {
+            titleEl.textContent = `公式 (${entry.tag})`;
+        }
+        if (copyBtn) {
+            window.clearTimeout(copyTimer);
+            copyBtn.classList.remove('copied');
+            copyBtn.textContent = '复制 LaTeX';
+        }
+        if (bodyEl) {
+            bodyEl.innerHTML = '';
+            const clone = entry.node.cloneNode(true);
+            clone.removeAttribute('id');
+            clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+            clone.classList.remove('eq-target', 'eq-highlight', 'is-expanded-scroll');
+            clone.style.removeProperty('transform');
+            clone.style.removeProperty('transform-origin');
+            clone.style.removeProperty('width');
+            clone.style.removeProperty('margin-bottom');
+            bodyEl.appendChild(clone);
+        }
+
+        popover.removeAttribute('hidden');
+        positionPopover(trigger);
+        void popover.offsetWidth;
+
+        openRaf = window.requestAnimationFrame(() => {
+            openRaf = null;
+            if (!activeTrigger) {
+                return;
+            }
+            popover.classList.add('is-open');
+            if (focusJump) {
+                jumpBtn?.focus({ preventScroll: true });
+            }
+        });
+    };
+
+    const jumpToEquation = (entry) => {
+        if (!entry?.node) {
+            return;
+        }
+        closePopover({ restoreFocus: false });
+        entry.node.scrollIntoView({ behavior: getScrollBehavior(), block: 'center' });
+        if (!entry.node.hasAttribute('tabindex')) {
+            entry.node.tabIndex = -1;
+        }
+        entry.node.focus({ preventScroll: true });
+        if (!prefersReducedMotion()) {
+            entry.node.classList.remove('eq-highlight');
+            void entry.node.offsetWidth;
+            entry.node.classList.add('eq-highlight');
+            window.setTimeout(() => entry.node.classList.remove('eq-highlight'), 1300);
+        }
+        window.history.replaceState({}, '', `#${encodeURIComponent(entry.id)}`);
+    };
+
+    const scheduleClose = (delay = 180) => {
+        window.clearTimeout(hideTimer);
+        hideTimer = window.setTimeout(() => {
+            if (popover.contains(document.activeElement)) {
+                return;
+            }
+            closePopover();
+        }, delay);
+    };
+
+    let lastPointerType = 'mouse';
+
+    contentRoot.querySelectorAll('.eq-ref').forEach((btn) => {
+        btn.addEventListener('pointerdown', (event) => {
+            lastPointerType = event.pointerType || 'mouse';
+        });
+
+        btn.addEventListener('pointerenter', (event) => {
+            if (event.pointerType !== 'mouse') {
+                return;
+            }
+            window.clearTimeout(hideTimer);
+            window.clearTimeout(openTimer);
+            openTimer = window.setTimeout(() => openPopover(btn), 90);
+        });
+
+        btn.addEventListener('pointerleave', (event) => {
+            if (event.pointerType !== 'mouse') {
+                return;
+            }
+            window.clearTimeout(openTimer);
+            scheduleClose(180);
+        });
+
+        btn.addEventListener('click', (event) => {
+            const entry = equationMap.get(btn.dataset.eqTarget);
+            if (!entry) {
+                return;
+            }
+            const isMouseClick = event.detail > 0 && lastPointerType === 'mouse';
+            if (isMouseClick) {
+                if (activeTrigger === btn && popover.classList.contains('is-open')) {
+                    jumpToEquation(entry);
+                } else {
+                    openPopover(btn);
+                }
+                return;
+            }
+            if (activeTrigger === btn && popover.classList.contains('is-open')) {
+                closePopover();
+            } else {
+                openPopover(btn, { focusJump: event.detail === 0 });
+            }
+        });
+    });
+
+    popover.addEventListener('pointerenter', (event) => {
+        if (event.pointerType === 'mouse') {
+            window.clearTimeout(hideTimer);
+        }
+    });
+
+    popover.addEventListener('pointerleave', (event) => {
+        if (event.pointerType === 'mouse') {
+            scheduleClose(160);
+        }
+    });
+
+    copyBtn?.addEventListener('click', async () => {
+        if (!activeEntry?.latex) {
+            return;
+        }
+        window.clearTimeout(copyTimer);
+        try {
+            await writeClipboard(activeEntry.latex);
+            copyBtn.classList.add('copied');
+            copyBtn.textContent = '已复制';
+        } catch {
+            copyBtn.textContent = '复制失败';
+        }
+        copyTimer = window.setTimeout(() => {
+            copyBtn.classList.remove('copied');
+            copyBtn.textContent = '复制 LaTeX';
+        }, 1500);
+    });
+
+    jumpBtn?.addEventListener('click', () => {
+        if (activeEntry) {
+            jumpToEquation(activeEntry);
+        }
+    });
+
+    closeBtn?.addEventListener('click', () => {
+        closePopover({ restoreFocus: true });
+    });
+
+    document.addEventListener('click', (event) => {
+        if (!activeTrigger) {
+            return;
+        }
+        if (popover.contains(event.target) || event.target.closest('.eq-ref')) {
+            return;
+        }
+        closePopover();
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && activeTrigger) {
+            event.preventDefault();
+            const shouldRestore = popover.contains(document.activeElement) || document.activeElement === activeTrigger;
+            closePopover({ restoreFocus: shouldRestore });
+        }
+    });
+
+    let repositionRaf = false;
+    const onViewportChange = () => {
+        if (!activeTrigger || repositionRaf) {
+            return;
+        }
+        repositionRaf = true;
+        window.requestAnimationFrame(() => {
+            repositionRaf = false;
+            if (!activeTrigger) {
+                return;
+            }
+            const rect = activeTrigger.getBoundingClientRect();
+            if (rect.bottom < 0 || rect.top > window.innerHeight) {
+                closePopover();
+                return;
+            }
+            positionPopover(activeTrigger);
+        });
+    };
+    window.addEventListener('scroll', onViewportChange, { passive: true });
+    window.addEventListener('resize', onViewportChange, { passive: true });
+}
+
 function initContentOverview() {
     const tocSection = document.querySelector('.sidebar-section.toc');
     const drawerTocSection = document.querySelector('[data-drawer-toc]');
@@ -2698,23 +3206,50 @@ function initContentOverview() {
         return;
     }
 
-    const sections = Array.from(contentRoot.querySelectorAll('section[id]'));
-    const entries = sections
-        .map((section) => {
-            const heading = section.querySelector('h1, h2, h3, h4, h5, h6');
-            if (!heading) {
-                return null;
-            }
-
+    const usedIds = new Set(Array.from(document.querySelectorAll('[id]')).map((el) => el.id));
+    const headings = Array.from(contentRoot.querySelectorAll('h2, h3'));
+    const entries = headings
+        .map((heading, index) => {
             const title = extractHeadingText(heading);
             if (!title) {
                 return null;
             }
+            const level = heading.tagName === 'H3' ? 3 : 2;
+            const parentSection = heading.parentElement?.tagName === 'SECTION' && heading.parentElement.id
+                ? heading.parentElement
+                : null;
+            const isPrimarySectionHeading = Boolean(
+                parentSection && parentSection.querySelector(':scope > h1, :scope > h2, :scope > h3') === heading,
+            );
+
+            let id;
+            let element;
+            if (isPrimarySectionHeading) {
+                id = parentSection.id;
+                element = parentSection;
+            } else {
+                id = heading.id;
+                if (!id) {
+                    const base = `sec-${index + 1}`;
+                    let candidate = base;
+                    let suffix = 2;
+                    while (usedIds.has(candidate)) {
+                        candidate = `${base}-${suffix}`;
+                        suffix += 1;
+                    }
+                    id = candidate;
+                    heading.id = id;
+                    usedIds.add(id);
+                }
+                element = heading;
+            }
 
             return {
-                id: section.id,
+                id,
                 title,
-                element: section,
+                level,
+                element,
+                heading,
             };
         })
         .filter(Boolean);
@@ -2729,13 +3264,18 @@ function initContentOverview() {
     const drawerTocList = drawerTocSection?.querySelector('[data-drawer-toc-list]');
     const tocIndicator = tocSection?.querySelector('.toc-indicator');
 
+    let manualTocLockUntil = 0;
+
     const populateTocList = (listEl, { closeOnClick = false } = {}) => {
         if (!listEl) {
             return;
         }
         listEl.innerHTML = '';
-        entries.forEach(({ id, title, element }) => {
+        entries.forEach(({ id, title, level, element, heading }) => {
             const li = document.createElement('li');
+            if (level === 3) {
+                li.className = 'toc-item-l3';
+            }
             const link = document.createElement('a');
             link.href = `#${id}`;
             link.textContent = title;
@@ -2746,10 +3286,17 @@ function initContentOverview() {
                 }
                 event.preventDefault();
                 if (closeOnClick) {
-                    closeMobileDrawer();
+                    closeMobileDrawer({ restoreFocus: false });
                 }
+                manualTocLockUntil = performance.now() + 650;
                 element.scrollIntoView({ behavior: getScrollBehavior(), block: 'start' });
                 pulseHeadingTarget(element);
+                if (heading) {
+                    if (!heading.hasAttribute('tabindex')) {
+                        heading.tabIndex = -1;
+                    }
+                    heading.focus({ preventScroll: true });
+                }
                 window.history.replaceState({}, '', `#${encodeURIComponent(id)}`);
                 setActiveTocId(id);
             });
@@ -2806,6 +3353,9 @@ function initContentOverview() {
     }
 
     const syncActiveSection = () => {
+        if (performance.now() < manualTocLockUntil) {
+            return;
+        }
         if (!sectionOffsets.length) {
             measureSectionOffsets();
         }
@@ -2815,7 +3365,7 @@ function initContentOverview() {
             return;
         }
 
-        const targetY = window.scrollY + 110;
+        const targetY = window.scrollY + 36;
         let low = 0;
         let high = sectionOffsets.length - 1;
         let activeIndex = 0;
@@ -2863,6 +3413,30 @@ function initContentOverview() {
         measureSectionOffsets();
         syncActiveSection();
     });
+
+    if (!document.querySelector('.mobile-toc-fab')) {
+        const tocFab = document.createElement('button');
+        tocFab.type = 'button';
+        tocFab.className = 'mobile-toc-fab';
+        tocFab.setAttribute('aria-label', '打开本文目录');
+        tocFab.title = '本文目录';
+        tocFab.innerHTML = `
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <circle cx="4" cy="6" r="1"></circle>
+                <circle cx="4" cy="12" r="1"></circle>
+                <circle cx="4" cy="18" r="1"></circle>
+            </svg>
+        `;
+        tocFab.addEventListener('click', () => {
+            if (typeof mobileDrawerOpenHandler === 'function') {
+                mobileDrawerOpenHandler({ focusToc: true });
+            }
+        });
+        document.body.appendChild(tocFab);
+    }
 }
 
 function initHeadingAnchors() {
@@ -2871,9 +3445,17 @@ function initHeadingAnchors() {
         return;
     }
 
-    contentRoot.querySelectorAll('section[id]').forEach((section) => {
-        const heading = section.querySelector(':scope > h2, :scope > h3');
-        if (!heading || heading.querySelector('.heading-copy-btn')) {
+    contentRoot.querySelectorAll('h2, h3').forEach((heading) => {
+        if (heading.querySelector('.heading-copy-btn')) {
+            return;
+        }
+        const parentSection = heading.parentElement?.tagName === 'SECTION' && heading.parentElement.id
+            ? heading.parentElement
+            : null;
+        const targetId = (parentSection && parentSection.querySelector(':scope > h1, :scope > h2, :scope > h3') === heading)
+            ? parentSection.id
+            : heading.id;
+        if (!targetId) {
             return;
         }
         const btn = document.createElement('button');
@@ -2891,7 +3473,7 @@ function initHeadingAnchors() {
 
         btn.addEventListener('click', async () => {
             const url = new URL(window.location.href);
-            url.hash = section.id;
+            url.hash = targetId;
             const labelEl = btn.querySelector('span');
             const prevTimer = copyResetTimers.get(btn);
             if (prevTimer) {
@@ -2899,7 +3481,7 @@ function initHeadingAnchors() {
             }
             try {
                 await writeClipboard(url.toString());
-                window.history.replaceState({}, '', `#${encodeURIComponent(section.id)}`);
+                window.history.replaceState({}, '', `#${encodeURIComponent(targetId)}`);
                 btn.classList.add('copied');
                 if (labelEl) {
                     labelEl.textContent = '已复制';
@@ -3063,11 +3645,17 @@ function initPdfDownload() {
     button.hidden = false;
     button.dataset.pdfReady = 'true';
     button.addEventListener('click', () => {
-        fitDisplayMath(document);
+        fitDisplayMath(document, { forceFit: true });
         window.print();
     });
-    window.addEventListener('beforeprint', () => fitDisplayMath(document));
-    window.addEventListener('afterprint', () => fitDisplayMath(document));
+    window.addEventListener('beforeprint', () => fitDisplayMath(document, { forceFit: true }));
+    window.addEventListener('afterprint', () => {
+        document.querySelectorAll('mjx-container[data-restore-expanded="true"]').forEach((math) => {
+            delete math.dataset.restoreExpanded;
+            math.classList.add('is-expanded-scroll');
+        });
+        fitDisplayMath(document);
+    });
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -3109,8 +3697,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         initScrollShadows(document.body);
         await highlightCodeBlocks(document.body);
         await typesetMath(document.body);
-        initHeadingAnchors();
+        initEquationReferences();
         initContentOverview();
+        initHeadingAnchors();
         initReadingProgress();
     }
 
@@ -3239,7 +3828,7 @@ function initMobileDrawer(rootPrefix) {
         document.body.style.overflow = '';
     };
 
-    const open = ({ focusSearch = false } = {}) => {
+    const open = ({ focusSearch = false, focusToc = false } = {}) => {
         window.clearTimeout(closeTimer);
         if (openRaf) {
             window.cancelAnimationFrame(openRaf);
@@ -3269,6 +3858,15 @@ function initMobileDrawer(rootPrefix) {
             drawer.classList.add('open');
             backdrop.classList.add('is-open');
 
+            if (focusToc) {
+                const activeTocLink = drawer.querySelector('[data-drawer-toc-list] a.is-active')
+                    || drawer.querySelector('[data-drawer-toc-list] a');
+                if (activeTocLink) {
+                    activeTocLink.scrollIntoView({ block: 'nearest' });
+                    activeTocLink.focus({ preventScroll: true });
+                    return;
+                }
+            }
             if (focusSearch) {
                 const drawerInput = drawer.querySelector('[data-search-input]');
                 drawerInput?.focus({ preventScroll: true });
@@ -3279,7 +3877,7 @@ function initMobileDrawer(rootPrefix) {
         });
     };
 
-    const close = () => {
+    const close = ({ restoreFocus = true } = {}) => {
         if (!isOpen && drawer.hasAttribute('hidden')) {
             return;
         }
@@ -3316,7 +3914,7 @@ function initMobileDrawer(rootPrefix) {
             }, 300);
         }
 
-        if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        if (restoreFocus && previouslyFocused && typeof previouslyFocused.focus === 'function') {
             previouslyFocused.focus({ preventScroll: true });
         }
     };
@@ -3454,9 +4052,9 @@ function initMobileDrawer(rootPrefix) {
     });
 }
 
-function closeMobileDrawer() {
+function closeMobileDrawer(options) {
     if (typeof mobileDrawerCloseHandler === 'function') {
-        mobileDrawerCloseHandler();
+        mobileDrawerCloseHandler(options);
         return;
     }
     const drawer = document.getElementById('mobile-drawer');

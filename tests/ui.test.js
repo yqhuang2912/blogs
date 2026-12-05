@@ -146,3 +146,77 @@ test('interactive controls are reversible, history-aware, IME-safe, and non-inte
     assert.match(styles, /\.reading-progress/);
     assert.match(styles, /\.filter-chip-label\s*\{[\s\S]*text-overflow:\s*ellipsis/s);
 });
+
+test('equation references preview in place, tight display math can expand, and TOC includes h2/h3 with mobile quick access', () => {
+    assert.match(script, /function initEquationReferences/);
+    assert.match(script, /eq-popover/);
+    assert.match(script, /function syncMathExpandToggle/);
+    assert.match(script, /is-expanded-scroll/);
+    assert.match(script, /querySelectorAll\('h2, h3'\)/);
+    assert.match(script, /mobile-toc-fab/);
+    assert.match(styles, /\.eq-popover\s*\{/);
+    assert.match(styles, /\.toc-item-l3/);
+    assert.match(styles, /\.mobile-toc-fab\s*\{/);
+});
+
+test('build-site prerenders full post safely, preserving body, entities, external links, and image markup', async () => {
+    const buildHelpers = require('../scripts/build-site');
+    const postHeader = fs.readFileSync(path.join(ROOT, 'partials', 'components', 'post-header.html'), 'utf8');
+    const postNav = fs.readFileSync(path.join(ROOT, 'partials', 'components', 'post-navigation.html'), 'utf8');
+
+    const fixtureHtml = `<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<title>R&amp;D and $$x$$ | 慢变量</title>
+<script id="post-metadata" type="application/json">{"id":"2","slug":"demo","title":"R&D and $$x$$","createdAt":"2026-08-02","day":"2","month":"Aug","categories":["人工智能"],"tags":["扩散模型"]}</script>
+<link rel="stylesheet" href="../styles.css">
+</head><body>
+<div data-include="../partials/footer.html"></div>
+<article class="post">
+<div data-component="post-header" data-day="2" data-month="Aug" data-title="R&amp;D and $$x$$" data-meta="<script>alert(1)</script>" data-heading="h1">
+</div>
+<div class="post-content single-post-content">
+<p>核心推导正文保留完整。</p>
+<img src="../icons/logo.png" alt="x > y" width="50%">
+</div>
+<div data-component="post-navigation"></div>
+</article>
+<script src="../script.js"></script>
+</body></html>`;
+
+    const sortedPosts = [
+        { id: '3', title: 'Next External', link: 'https://example.org/next' },
+        { id: '2', title: 'Demo', link: 'posts/demo.html' },
+        { id: '1', title: 'Prev Post', link: 'posts/prev.html' },
+    ];
+    const out = await buildHelpers.transformHtmlDocument(fixtureHtml, {
+        fileDir: path.join(ROOT, 'posts'),
+        rootPrefix: '../',
+        isPostPage: true,
+        outputDir: ROOT,
+        partialsDir: path.join(ROOT, 'partials'),
+        postHeaderTemplate: postHeader,
+        postNavTemplate: postNav,
+        sortedPosts,
+        postById: new Map(),
+        scriptHash: 'abc123',
+        styleHash: 'def456',
+        dimCache: new Map(),
+    });
+
+    assert.match(out, /核心推导正文保留完整/);
+    assert.match(out, /content="R&amp;D and \$\$x\$\$ \| 慢变量"/);
+    assert.match(out, /meta name="description" content="核心推导正文保留完整。"/);
+    assert.match(out, /href="https:\/\/example\.org\/next"/);
+    assert.doesNotMatch(out, /\.\.\/https:\/\/example\.org/);
+    assert.doesNotMatch(out, /alert\(1\)/);
+    assert.match(out, /alt="x > y"/);
+    assert.doesNotMatch(out, /width="50%"[^>]*height=/);
+    assert.match(out, /styles\.css\?v=def456/);
+    assert.match(out, /script\.js\?v=abc123/);
+
+    const pngHeader = Buffer.alloc(24);
+    pngHeader.writeUInt32BE(0x89504E47, 0);
+    pngHeader.writeUInt32BE(640, 16);
+    pngHeader.writeUInt32BE(480, 20);
+    assert.deepEqual(buildHelpers.parseImageDimensions(pngHeader), { width: 640, height: 480 });
+});
