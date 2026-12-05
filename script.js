@@ -4349,6 +4349,11 @@ function initMobileDrawer(rootPrefix) {
         }
         isOpen = true;
 
+        drawer.dataset.drawerMode = focusToc ? 'toc' : 'menu';
+        const drawerTitleEl = drawer.querySelector('#mobile-drawer-title');
+        if (drawerTitleEl) {
+            drawerTitleEl.textContent = focusToc ? '本文目录' : '慢变量';
+        }
         drawer.classList.remove('is-dragging');
         backdrop.classList.remove('is-dragging');
         drawer.style.removeProperty('transform');
