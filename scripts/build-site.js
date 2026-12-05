@@ -18,6 +18,26 @@ const PUBLIC_ENTRIES = [
 ];
 const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js';
 const MATHJAX_INTEGRITY = 'sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei';
+function normalizeSiteUrl(rawUrl) {
+    const fallback = 'https://yqhuang2912.github.io/blogs/';
+    const trimmed = String(rawUrl || fallback).trim() || fallback;
+    try {
+        const parsed = new URL(trimmed);
+        parsed.pathname = `${parsed.pathname.replace(/\/+$/, '')}/`;
+        parsed.search = '';
+        parsed.hash = '';
+        return parsed.href;
+    } catch {
+        return fallback;
+    }
+}
+
+function getSiteBasePath(siteUrl = SITE_URL) {
+    return new URL(normalizeSiteUrl(siteUrl)).pathname;
+}
+
+const SITE_URL = normalizeSiteUrl(process.env.SITE_URL);
+const SITE_TITLE = '慢变量';
 const SITE_DESCRIPTION = '慢变量 — 慢下来，想明白。记录计算成像、人工智能、工程实践与数学推导的长期思考。';
 const THEME_INIT_SCRIPT = '<script>(function(){try{var t=localStorage.getItem("blog-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})();</script>';
 const PRECONNECT_TAG = '<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>';
@@ -271,7 +291,163 @@ function extractPostDescription($, manifestPost) {
     return SITE_DESCRIPTION;
 }
 
-function injectHeadEnhancements($, { title, description, ogType }) {
+function escapeXml(value) {
+    // Strip XML 1.0 illegal control characters before entity escaping
+    const sanitized = String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
+    return sanitized.replace(/[&<>"']/g, (char) => {
+        switch (char) {
+            case '&': return '&amp;';
+            case '<': return '&lt;';
+            case '>': return '&gt;';
+            case '"': return '&quot;';
+            case '\'': return '&apos;';
+            default: return char;
+        }
+    });
+}
+
+function resolvePostAbsoluteUrl(link, siteUrl = SITE_URL) {
+    const base = normalizeSiteUrl(siteUrl);
+    const raw = String(link ?? '').trim();
+    if (!raw) {
+        return '';
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+        if (!/^https?:/i.test(raw)) {
+            return '';
+        }
+        try {
+            return new URL(raw).href;
+        } catch {
+            return '';
+        }
+    }
+    try {
+        return new URL(raw.replace(/^\/+/, ''), base).href;
+    } catch {
+        return '';
+    }
+}
+
+function buildRssXml(sortedPosts, descriptionsById, siteUrl = SITE_URL) {
+    const normalizedSiteUrl = normalizeSiteUrl(siteUrl);
+    const items = sortedPosts.slice(0, 20).map((post) => {
+        const link = resolvePostAbsoluteUrl(post.link, normalizedSiteUrl);
+        if (!link) {
+            return '';
+        }
+        const pubDate = post.createdAt && !Number.isNaN(new Date(post.createdAt).getTime())
+            ? new Date(post.createdAt).toUTCString()
+            : new Date().toUTCString();
+        const desc = descriptionsById.get(String(post.id)) || SITE_DESCRIPTION;
+        const categories = [
+            ...(Array.isArray(post.categories) ? post.categories : []),
+            ...(Array.isArray(post.tags) ? post.tags : []),
+        ].filter(Boolean);
+        const categoryTags = categories.map((cat) => `      <category>${escapeXml(cat)}</category>`).join('\n');
+        return [
+            '    <item>',
+            `      <title>${escapeXml(post.title)}</title>`,
+            `      <link>${escapeXml(link)}</link>`,
+            `      <guid isPermaLink="true">${escapeXml(link)}</guid>`,
+            `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
+            `      <description>${escapeXml(desc)}</description>`,
+            categoryTags,
+            '    </item>',
+        ].filter(Boolean).join('\n');
+    }).filter(Boolean).join('\n');
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>${escapeXml(SITE_TITLE)}</title>
+    <link>${escapeXml(normalizedSiteUrl)}</link>
+    <description>${escapeXml(SITE_DESCRIPTION)}</description>
+    <language>zh-cn</language>
+    <atom:link href="${escapeXml(resolvePostAbsoluteUrl('feed.xml', normalizedSiteUrl))}" rel="self" type="application/rss+xml"/>
+${items}
+  </channel>
+</rss>
+`;
+}
+
+function buildSitemapXml(sortedPosts, siteUrl = SITE_URL) {
+    const normalizedSiteUrl = normalizeSiteUrl(siteUrl);
+    const urls = [
+        `  <url>\n    <loc>${escapeXml(normalizedSiteUrl)}</loc>\n  </url>`,
+        ...sortedPosts.map((post) => {
+            const loc = resolvePostAbsoluteUrl(post.link, normalizedSiteUrl);
+            if (!loc || !loc.startsWith(normalizedSiteUrl)) {
+                return '';
+            }
+            const lastmod = post.createdAt ? `\n    <lastmod>${escapeXml(post.createdAt)}</lastmod>` : '';
+            return `  <url>\n    <loc>${escapeXml(loc)}</loc>${lastmod}\n  </url>`;
+        }).filter(Boolean),
+    ].join('\n');
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls}
+</urlset>
+`;
+}
+
+function buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, rootPrefix = getSiteBasePath(SITE_URL) }) {
+    const base = String(rootPrefix ?? '');
+    return `<!DOCTYPE html>
+<html lang="zh-CN" data-root-prefix="${escapeHtml(base)}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>页面未找到 | 慢变量</title>
+    <meta name="description" content="${escapeHtml(SITE_DESCRIPTION)}">
+    <link rel="alternate" type="application/rss+xml" title="慢变量 RSS" href="${escapeHtml(base)}feed.xml">
+    ${THEME_INIT_SCRIPT}
+    <link rel="stylesheet" href="${escapeHtml(base)}styles.css?v=${escapeHtml(styleHash)}">
+    <link rel="icon" href="${escapeHtml(base)}icons/deceleration.png" type="image/png">
+</head>
+<body>
+    <div class="page-container">
+        ${navbarHtml}
+        <main class="main-content not-found-main">
+            <section class="not-found-card" aria-labelledby="not-found-title">
+                <p class="not-found-code" aria-hidden="true">404</p>
+                <h1 id="not-found-title">找不到这个页面</h1>
+                <p class="not-found-desc">链接可能已移动或输入有误。你可以返回首页，或直接搜索想看的内容。</p>
+                <div class="not-found-search" data-search-section>
+                    <div class="search-box">
+                        <label class="visually-hidden" for="not-found-search-input">搜索文章</label>
+                        <div class="search-input-wrap">
+                            <input id="not-found-search-input" type="search" placeholder="搜索标题、分类、标签或全文" autocomplete="off" data-search-input>
+                            <button type="button" class="search-clear-btn" data-search-clear aria-label="清空搜索" hidden>
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                                    <path d="M18 6 6 18M6 6l12 12"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <button type="button" class="search-submit-btn" data-search-button aria-label="搜索">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="7"></circle>
+                                <path d="m20 20-3.5-3.5"></path>
+                            </svg>
+                        </button>
+                    </div>
+                    <p class="search-status" data-search-status aria-live="polite" hidden></p>
+                </div>
+                <div class="not-found-actions">
+                    <a class="empty-reset-btn" href="${escapeHtml(base)}index.html">返回慢变量首页</a>
+                </div>
+            </section>
+        </main>
+        ${footerHtml}
+    </div>
+    <script src="${escapeHtml(base)}script.js?v=${escapeHtml(scriptHash)}"></script>
+</body>
+</html>
+`;
+}
+
+function injectHeadEnhancements($, { title, description, ogType, rootPrefix = '' }) {
     const head = $('head').first();
     if (!head.length) {
         return;
@@ -294,6 +470,14 @@ function injectHeadEnhancements($, { title, description, ogType }) {
         insertNode($('<meta>').attr({ property: 'og:type', content: ogType }));
         insertNode($('<meta>').attr({ property: 'og:title', content: title }));
         insertNode($('<meta>').attr({ property: 'og:description', content: description }));
+    }
+    if (!head.find('link[rel="alternate"][type="application/rss+xml"]').length) {
+        insertNode($('<link>').attr({
+            rel: 'alternate',
+            type: 'application/rss+xml',
+            title: '慢变量 RSS',
+            href: `${rootPrefix}feed.xml`,
+        }));
     }
     if (!head.find('link[rel="preconnect"][href="https://cdn.jsdelivr.net"]').length) {
         insertNode($(PRECONNECT_TAG));
@@ -398,11 +582,12 @@ async function transformHtmlDocument(html, {
         });
     }
 
-    // 5. 注入 SEO/OG、preconnect 与首屏零闪白主题脚本
+    // 5. 注入 SEO/OG、RSS、preconnect 与首屏零闪白主题脚本
     injectHeadEnhancements($, {
         title: pageTitle,
         description,
         ogType: isPostPage ? 'article' : 'website',
+        rootPrefix,
     });
 
     // 6. 为图片补齐 lazy/decoding 与基于像素尺寸的固有宽高（校验 realpath 且忽略百分比尺寸）
@@ -478,12 +663,39 @@ async function optimizeHtml() {
     const postHeaderTemplate = await fs.readFile(path.join(partialsDir, 'components', 'post-header.html'), 'utf8');
     const postNavTemplate = await fs.readFile(path.join(partialsDir, 'components', 'post-navigation.html'), 'utf8');
     const dimCache = new Map();
+    const searchIndexItems = [];
+    const descriptionsById = new Map();
 
     for (const file of files) {
         const html = await fs.readFile(file, 'utf8');
         const relPath = path.relative(OUTPUT, file).replace(/\\/g, '/');
         const isPostPage = relPath.startsWith('posts/');
         const rootPrefix = isPostPage ? '../' : '';
+
+        if (isPostPage) {
+            const $raw = cheerio.load(html);
+            let meta = null;
+            const metaText = $raw('#post-metadata').first().text().trim();
+            if (metaText) {
+                try {
+                    meta = JSON.parse(metaText);
+                } catch {
+                    meta = null;
+                }
+            }
+            if (meta && meta.id) {
+                const manifestPost = postById.get(String(meta.id));
+                descriptionsById.set(String(meta.id), extractPostDescription($raw, manifestPost));
+                const bodyClone = $raw('.single-post-content').first().clone();
+                bodyClone.find('script, style').remove();
+                const bodyText = stripMathAndNormalize(bodyClone.text());
+                searchIndexItems.push({
+                    id: String(meta.id),
+                    slug: String(meta.slug || path.basename(file, '.html')),
+                    bodyText,
+                });
+            }
+        }
 
         const transformed = await transformHtmlDocument(html, {
             fileDir: path.dirname(file),
@@ -502,6 +714,28 @@ async function optimizeHtml() {
 
         await fs.writeFile(file, transformed, 'utf8');
     }
+
+    // 生成懒加载全文检索索引、RSS、Sitemap 与品牌一致 404 页
+    await fs.writeFile(
+        path.join(OUTPUT, 'posts', 'search-index.json'),
+        `${JSON.stringify({ generatedAt: new Date().toISOString(), items: searchIndexItems })}\n`,
+        'utf8',
+    );
+    await fs.writeFile(path.join(OUTPUT, 'feed.xml'), buildRssXml(sortedPosts, descriptionsById), 'utf8');
+    await fs.writeFile(path.join(OUTPUT, 'sitemap.xml'), buildSitemapXml(sortedPosts), 'utf8');
+
+    const notFoundRootPrefix = getSiteBasePath(SITE_URL);
+    const navbarHtml = (await fs.readFile(path.join(partialsDir, 'navbar.html'), 'utf8'))
+        .replace(/\{\{ROOT\}\}/g, notFoundRootPrefix)
+        .trim();
+    const footerHtml = (await fs.readFile(path.join(partialsDir, 'footer.html'), 'utf8'))
+        .replace(/\{\{ROOT\}\}/g, notFoundRootPrefix)
+        .trim();
+    await fs.writeFile(
+        path.join(OUTPUT, '404.html'),
+        buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, rootPrefix: notFoundRootPrefix }),
+        'utf8',
+    );
 }
 
 async function main() {
@@ -530,12 +764,19 @@ if (require.main === module) {
 }
 
 module.exports = {
+    buildNotFoundHtml,
+    buildRssXml,
+    buildSitemapXml,
     buildStructuredMetaHtml,
+    escapeXml,
     extractPostDescription,
+    getSiteBasePath,
     injectHeadEnhancements,
+    normalizeSiteUrl,
     parseImageDimensions,
     renderPostHeaderTemplate,
     renderPostNavigationTemplate,
     resolveComponentLink,
+    resolvePostAbsoluteUrl,
     transformHtmlDocument,
 };

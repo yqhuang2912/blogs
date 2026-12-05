@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
+const cheerio = require('cheerio');
 
 const ROOT = path.resolve(__dirname, '..');
 const script = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
@@ -219,4 +221,156 @@ test('build-site prerenders full post safely, preserving body, entities, externa
     pngHeader.writeUInt32BE(640, 16);
     pngHeader.writeUInt32BE(480, 20);
     assert.deepEqual(buildHelpers.parseImageDimensions(pngHeader), { width: 640, height: 480 });
+
+    const rssPosts = [
+        { id: '3', title: 'Next External\u000BTitle', link: 'https://example.org/next', createdAt: '2026-08-03' },
+        { id: '2', title: 'Demo', link: 'posts/demo.html', createdAt: '2026-08-02' },
+    ];
+    const rss = buildHelpers.buildRssXml(rssPosts, new Map([['2', 'R&D <test>\u000B']]), 'https://example.org/blogs');
+    const $rss = cheerio.load(rss, { xmlMode: true });
+    assert.equal($rss('rss').attr('version'), '2.0');
+    assert.equal($rss('item').length, 2);
+    assert.match(rss, /<link>https:\/\/example\.org\/blogs\/posts\/demo\.html<\/link>/);
+    assert.match(rss, /<link>https:\/\/example\.org\/next<\/link>/);
+    assert.doesNotMatch(rss, /blogsposts/);
+    assert.doesNotMatch(rss, /\u000B/);
+    assert.match(rss, /R&amp;D &lt;test&gt;/);
+
+    const sitemap = buildHelpers.buildSitemapXml(rssPosts, 'https://example.org/blogs');
+    const $sitemap = cheerio.load(sitemap, { xmlMode: true });
+    assert.equal($sitemap('urlset > url').length, 2);
+    assert.match(sitemap, /<loc>https:\/\/example\.org\/blogs\/posts\/demo\.html<\/loc>/);
+    assert.doesNotMatch(sitemap, /https:\/\/example\.org\/next/);
+
+    const notFound = buildHelpers.buildNotFoundHtml({
+        navbarHtml: '<header><a href="/blogs/index.html">首页</a></header>',
+        footerHtml: '<footer><a href="/blogs/feed.xml">RSS</a></footer>',
+        styleHash: 'def456',
+        scriptHash: 'abc123',
+        rootPrefix: buildHelpers.getSiteBasePath('https://example.org/blogs'),
+    });
+    assert.match(notFound, /data-root-prefix="\/blogs\/"/);
+    assert.match(notFound, /href="\/blogs\/styles\.css\?v=def456"/);
+    assert.match(notFound, /src="\/blogs\/script\.js\?v=abc123"/);
+    assert.match(notFound, /href="\/blogs\/index\.html"/);
+});
+
+test('Batch 2 guards stale search renders, retries failed index fetches, ranks phrase snippets, and isolates lightbox modal state', async () => {
+    assert.match(script, /async function loadSearchIndex/);
+    assert.match(script, /function buildSearchSnippetElement/);
+    assert.match(script, /function initImageLightbox/);
+    assert.match(script, /function initReadingMeta/);
+    assert.match(script, /function initRelatedPosts/);
+    assert.match(styles, /@view-transition\s*\{/);
+    assert.match(styles, /\.image-lightbox\s*\{[^}]*touch-action:\s*pinch-zoom/s);
+    assert.match(styles, /\.related-posts\s*\{/);
+    assert.match(styles, /\.search-snippet\s*\{/);
+
+    // 行为测试：过期搜索不得清空新列表、临时索引失败可重试、短语优先命中摘要、Lightbox 阻止 / 快捷键逃逸
+    let fetchCalls = 0;
+    let resolveDelayedFetch;
+    const delayedFetch = () => new Promise((resolve) => {
+        fetchCalls += 1;
+        resolveDelayedFetch = resolve;
+    });
+
+    const createEl = (tag) => {
+        const attrs = new Map();
+        const classes = new Set();
+        const listeners = {};
+        return {
+            tagName: tag.toUpperCase(),
+            children: [],
+            textContent: '',
+            innerHTML: '',
+            dataset: {},
+            style: { removeProperty(k) { delete this[k]; } },
+            classList: {
+                add(c) { classes.add(c); },
+                remove(c) { classes.delete(c); },
+                contains(c) { return classes.has(c); },
+            },
+            setAttribute(k, v) { attrs.set(k, String(v)); },
+            getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+            hasAttribute(k) { return attrs.has(k); },
+            removeAttribute(k) { attrs.delete(k); },
+            appendChild(child) { this.children.push(child); return child; },
+            addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+            emit(type, ev = {}) { (listeners[type] || []).forEach((fn) => fn(ev)); },
+            querySelector() { return null; },
+            querySelectorAll() { return []; },
+        };
+    };
+
+    const doc = createEl('document');
+    doc.documentElement = createEl('html');
+    doc.documentElement.setAttribute('data-root-prefix', '/blogs/');
+    doc.body = createEl('body');
+    doc.createElement = (tag) => createEl(tag);
+    doc.createTextNode = (text) => ({ nodeType: 3, textContent: text });
+    const fakeLightbox = createEl('div');
+    fakeLightbox.id = 'image-lightbox';
+    doc.getElementById = (id) => (id === 'image-lightbox' ? fakeLightbox : null);
+
+    const ctx = vm.createContext({
+        document: doc,
+        window: { location: { pathname: '/blogs/a/b/c', search: '' }, matchMedia: () => ({ matches: false }) },
+        fetch: delayedFetch,
+        URLSearchParams,
+        console,
+    });
+    vm.runInContext(script, ctx);
+
+    assert.equal(ctx.computeRootPrefix(), '/blogs/');
+
+    const listEl = createEl('div');
+    listEl.innerHTML = '<article>fresh-category-list</article>';
+    const pagEl = createEl('div');
+    pagEl.innerHTML = '<a class="page-num">1</a>';
+    let isLatest = true;
+
+    const pending = ctx.renderSearchResults(
+        listEl,
+        pagEl,
+        [{ id: '1', title: 'Test', categories: [], tags: [], summary: [] }],
+        'stale-query',
+        '',
+        { isCurrentRender: () => isLatest },
+    );
+    isLatest = false;
+    resolveDelayedFetch({ ok: false, status: 503 });
+    await pending;
+
+    assert.equal(listEl.innerHTML, '<article>fresh-category-list</article>');
+    assert.equal(pagEl.hasAttribute('hidden'), false);
+    assert.equal(fetchCalls, 1);
+
+    // 临时失败后，下次 loadSearchIndex 应重新请求并成功加载
+    ctx.fetch = async () => {
+        fetchCalls += 1;
+        return {
+            ok: true,
+            json: async () => ({ items: [{ id: '1', bodyText: 'AI 概览。后文重点介绍 Constitutional AI 对齐方法。' }] }),
+        };
+    };
+    const indexMap = await ctx.loadSearchIndex('');
+    assert.equal(fetchCalls, 2);
+    assert.equal(indexMap.has('1'), true);
+
+    const snippetEl = ctx.buildSearchSnippetElement(
+        'AI 概览。这里有很长一段铺垫文字用于拉开距离，确保窗口不会同时包含开头与后文。后文重点介绍 Constitutional AI 对齐方法。',
+        ['constitutional', 'ai'],
+        'Constitutional AI',
+    );
+    const snippetText = snippetEl.children.map((node) => node.textContent).join('');
+    assert.match(snippetText, /Constitutional AI/);
+
+    // 共享滚动锁与打开 Lightbox 时模态判定
+    assert.equal(ctx.isBlockingModalOpen(), true);
+    ctx.acquireBodyScrollLock('mobile-drawer');
+    ctx.acquireBodyScrollLock('image-lightbox');
+    ctx.releaseBodyScrollLock('image-lightbox');
+    assert.equal(doc.body.style.overflow, 'hidden');
+    ctx.releaseBodyScrollLock('mobile-drawer');
+    assert.equal(doc.body.style.overflow, '');
 });

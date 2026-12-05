@@ -136,6 +136,8 @@
     --popover-shadow: 0 12px 34px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
     --eq-ref-bg: rgba(65, 131, 196, 0.08);
     --eq-ref-hover-bg: rgba(65, 131, 196, 0.16);
+    --search-hit-bg: rgba(250, 204, 21, 0.34);
+    --search-hit-ink: inherit;
 }
 
 /* 自动跟随系统深色模式，也支持手动切换（严格限定 screen，绝不污染打印） */
@@ -249,6 +251,8 @@
         --popover-shadow: 0 14px 38px rgba(0, 0, 0, 0.56), 0 2px 10px rgba(0, 0, 0, 0.32);
         --eq-ref-bg: rgba(126, 184, 247, 0.12);
         --eq-ref-hover-bg: rgba(126, 184, 247, 0.22);
+        --search-hit-bg: rgba(250, 204, 21, 0.24);
+        --search-hit-ink: #fef08a;
     }
 }
 
@@ -362,6 +366,8 @@
         --popover-shadow: 0 14px 38px rgba(0, 0, 0, 0.56), 0 2px 10px rgba(0, 0, 0, 0.32);
         --eq-ref-bg: rgba(126, 184, 247, 0.12);
         --eq-ref-hover-bg: rgba(126, 184, 247, 0.22);
+        --search-hit-bg: rgba(250, 204, 21, 0.24);
+        --search-hit-ink: #fef08a;
     }
 }
 
@@ -395,6 +401,13 @@
     font-family: "GeorgiaDigits";
     src: local("Georgia");
     unicode-range: U+0030-0039;
+}
+
+/* 现代浏览器跨页面柔和过渡（尊重系统减少动态效果） */
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition {
+        navigation: auto;
+    }
 }
 
 html {
@@ -1134,6 +1147,133 @@ mjx-container[display="true"] {
 
 .post-list.is-updating {
     opacity: 0.45;
+}
+
+.post-list .post + .post {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px dashed var(--border-hairline);
+}
+
+/* 搜索命中正文上下文摘要与高亮 */
+.search-snippet {
+    margin: 0 0 12px;
+    padding: 8px 11px;
+    border-radius: 5px;
+    border-left: 2.5px solid var(--accent-lime);
+    background: var(--bg-surface-subtle);
+    color: var(--ink-body);
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.search-hit {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: var(--search-hit-bg);
+    color: var(--search-hit-ink);
+    font-weight: 600;
+}
+
+.meta-reading-time {
+    color: var(--ink-body);
+    font-variant-numeric: tabular-nums;
+}
+
+/* 文末延伸阅读 */
+.related-posts {
+    margin-top: 26px;
+    padding: 13px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--border-surface);
+    background: var(--bg-surface-subtle);
+}
+
+.related-posts h3 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-primary);
+    margin: 0 0 9px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-hairline);
+}
+
+.related-posts-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.related-post-link {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 6px;
+    border-radius: 5px;
+    color: var(--link-sidebar);
+    font-size: 13px;
+    line-height: 1.5;
+    transition: background-color var(--dur-micro) var(--ease-standard),
+                color var(--dur-micro) var(--ease-standard),
+                transform var(--dur-state) var(--ease-spring);
+}
+
+.related-post-link:hover {
+    background: var(--bg-surface);
+    color: var(--link-hover);
+    transform: translateX(3px);
+}
+
+.related-post-meta {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--code-copy-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+/* 404 页面 */
+.not-found-main {
+    justify-content: center;
+    padding: 48px 20px;
+}
+
+.not-found-card {
+    width: min(480px, 100%);
+    text-align: center;
+}
+
+.not-found-code {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 56px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--accent-orange);
+    margin-bottom: 10px;
+}
+
+.not-found-card h1 {
+    font-size: 20px;
+    color: var(--ink-primary);
+    margin-bottom: 8px;
+}
+
+.not-found-desc {
+    font-size: 13.5px;
+    color: var(--ink-muted);
+    line-height: 1.7;
+    margin-bottom: 20px;
+}
+
+.not-found-search {
+    margin-bottom: 18px;
+    text-align: left;
+}
+
+.not-found-actions {
+    display: flex;
+    justify-content: center;
 }
 
 /* 文章样式 */
@@ -3352,6 +3492,7 @@ code {
 /* 图片样式 */
 .single-post-content figure,
 .post-content figure {
+    position: relative;
     margin: 20px auto;
     text-align: center;
     background-color: transparent;
@@ -3362,6 +3503,165 @@ code {
     max-width: 100%;
     box-sizing: border-box;
     border-radius: 3px;
+}
+
+.image-zoom-frame {
+    position: relative;
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+}
+
+.figure-zoom-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 28px;
+    height: 28px;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.88);
+    color: #374151;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.92);
+    transition: opacity var(--dur-micro) var(--ease-standard),
+                transform var(--dur-state) var(--ease-spring),
+                background-color var(--dur-micro) var(--ease-standard);
+}
+
+.single-post-content figure:hover .figure-zoom-btn,
+.single-post-content figure:focus-within .figure-zoom-btn,
+.image-zoom-frame:hover .figure-zoom-btn,
+.image-zoom-frame:focus-within .figure-zoom-btn,
+.figure-zoom-btn:focus-visible {
+    opacity: 1;
+    transform: scale(1);
+}
+
+@media (hover: none) {
+    .figure-zoom-btn {
+        opacity: 0.84;
+        transform: scale(1);
+    }
+}
+
+.figure-zoom-btn:hover {
+    background: #fff;
+    color: #111827;
+    transform: scale(1.06);
+}
+
+.figure-zoom-btn:active {
+    transform: scale(0.92);
+}
+
+/* Apple Photos 风格原位共享元素放大 Lightbox */
+.image-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 1060;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 48px 20px 36px;
+    background: rgba(12, 14, 18, 0.86);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-sheet-out) var(--ease-exit);
+    touch-action: pinch-zoom;
+}
+
+.image-lightbox.is-open {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity var(--dur-sheet-in) var(--ease-spring);
+}
+
+.image-lightbox.is-dragging {
+    transition: none;
+}
+
+.image-lightbox[hidden] {
+    display: none;
+}
+
+.image-lightbox-close {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 50%;
+    background: rgba(30, 34, 42, 0.72);
+    color: #f3f6fa;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2;
+    transition: background-color var(--dur-micro) var(--ease-standard),
+                transform var(--dur-press) var(--ease-spring);
+}
+
+.image-lightbox-close:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.image-lightbox-close:active {
+    transform: scale(0.9);
+}
+
+.image-lightbox-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-width: min(94vw, 1240px);
+    max-height: calc(100dvh - 110px);
+}
+
+.image-lightbox-img {
+    display: block;
+    max-width: min(94vw, 1240px);
+    max-height: calc(100dvh - 110px);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 6px;
+    background: #fff;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.48);
+    transform-origin: center center;
+    will-change: transform;
+    transition: transform var(--dur-sheet-in) var(--ease-spring);
+}
+
+.image-lightbox.is-dragging .image-lightbox-img {
+    transition: none;
+}
+
+.image-lightbox-caption {
+    margin-top: 12px;
+    max-width: min(90vw, 720px);
+    color: rgba(240, 244, 248, 0.88);
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.image-lightbox-caption[hidden] {
+    display: none;
 }
 
 .single-post-content img,
@@ -3793,6 +4093,13 @@ code {
         display: inline-flex;
     }
 
+    .figure-zoom-btn {
+        opacity: 0.85;
+        transform: scale(1);
+        width: 32px;
+        height: 32px;
+    }
+
     .heading-copy-btn {
         opacity: 0.72;
         transform: none;
@@ -3936,6 +4243,9 @@ code {
     .mobile-toc-fab,
     .eq-popover,
     .math-expand-row,
+    .figure-zoom-btn,
+    .image-lightbox,
+    .related-posts,
     .code-copy-btn,
     .code-toolbar,
     .heading-copy-btn,

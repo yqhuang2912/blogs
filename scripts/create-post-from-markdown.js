@@ -599,6 +599,65 @@ function normalizeSummary(value) {
     return [];
 }
 
+function normalizeCjkBoldInHtml(html) {
+    // CommonMark flanking rules fail when ** touches CJK punctuation (e.g. "的**数据（a）**和").
+    // Run after marked.parse() on non-code DOM text nodes so fences, code spans, HTML attributes,
+    // heading slugs, and valid nested CommonMark emphasis stay intact.
+    if (typeof html !== 'string' || !html.includes('**')) {
+        return html;
+    }
+
+    const $ = cheerio.load(`<div id="__cjk-bold-root">${html}</div>`, { decodeEntities: true });
+    const root = $('#__cjk-bold-root');
+    const skipTags = new Set(['code', 'pre', 'script', 'style', 'kbd', 'samp', 'textarea']);
+    const cjkOrPunct = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/;
+    const boldPattern = /\*\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*\*/g;
+
+    const walk = (element) => {
+        const tag = String(element.name || '').toLowerCase();
+        if (skipTags.has(tag)) {
+            return;
+        }
+        const children = Array.from(element.children || []);
+        children.forEach((child) => {
+            if (child.type === 'tag') {
+                walk(child);
+                return;
+            }
+            if (child.type !== 'text' || !child.data || !child.data.includes('**')) {
+                return;
+            }
+            const text = child.data;
+            let cursor = 0;
+            let changed = false;
+            let out = '';
+            boldPattern.lastIndex = 0;
+            let match;
+            while ((match = boldPattern.exec(text)) !== null) {
+                const [full, inner] = match;
+                const offset = match.index;
+                const before = offset > 0 ? text[offset - 1] : '';
+                const after = offset + full.length < text.length ? text[offset + full.length] : '';
+                if (cjkOrPunct.test(before) || cjkOrPunct.test(after) || cjkOrPunct.test(inner)) {
+                    out += escapeHtml(text.slice(cursor, offset));
+                    out += `<strong>${escapeHtml(inner)}</strong>`;
+                    cursor = offset + full.length;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                out += escapeHtml(text.slice(cursor));
+                $(child).replaceWith(out);
+            }
+        });
+    };
+
+    if (root[0]) {
+        walk(root[0]);
+    }
+    return root.html() || '';
+}
+
 function renderMarkdown(markdown, assetsMap = new Map()) {
     const renderer = new marked.Renderer();
     const slugger = createHeadingSlugger();
@@ -627,7 +686,8 @@ function renderMarkdown(markdown, assetsMap = new Map()) {
         mangle: false,
     }).trim();
 
-    const restored = restoreMathSegments(rendered, placeholders);
+    const withCjkBold = normalizeCjkBoldInHtml(rendered);
+    const restored = restoreMathSegments(withCjkBold, placeholders);
     return normalizeBlockquoteCite(normalizeMathBlocks(restored));
 }
 
@@ -1405,8 +1465,10 @@ function printUsage() {
 
 module.exports = {
     escapeJsonForHtml,
+    normalizeCjkBoldInHtml,
     normalizePostId,
     normalizeSlug,
+    renderMarkdown,
     resolvePathInside,
     sanitizeRenderedHtml,
 };
