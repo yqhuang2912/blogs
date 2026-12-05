@@ -398,4 +398,46 @@ test('Batch 2 guards stale search renders, retries failed index fetches, ranks p
     timers.shift()();
     await readyPromise;
     assert.equal(typeof resolvedMathJax?.typesetPromise, 'function');
+
+    // fitDisplayMath: 1px 内亚像素抖动不触发缩放与底部间距清零；真缩放时保留原始 margin-bottom
+    const makeMathNode = ({ parentW, mathW, naturalH, baseMarginBottom }) => {
+        const style = {
+            removeProperty(k) { delete this[k]; },
+        };
+        const parent = {
+            clientWidth: parentW,
+            getBoundingClientRect: () => ({ width: parentW }),
+            closest: () => null,
+        };
+        const node = {
+            parentElement: parent,
+            firstElementChild: { scrollWidth: mathW, getBoundingClientRect: () => ({ width: mathW }) },
+            scrollWidth: mathW,
+            style,
+            dataset: {},
+            classList: { contains: () => false, remove() {}, add() {} },
+            closest: () => null,
+            removeAttribute(k) { if (k === 'data-fit-scale') delete this.dataset.fitScale; },
+            getBoundingClientRect: () => ({ width: mathW, height: naturalH }),
+            _baseMarginBottom: baseMarginBottom,
+        };
+        return node;
+    };
+    const subpixelMath = makeMathNode({ parentW: 634, mathW: 634.3, naturalH: 145, baseMarginBottom: 15.23 });
+    const wideMath = makeMathNode({ parentW: 400, mathW: 800, naturalH: 100, baseMarginBottom: 15.23 });
+    const fitCtx = vm.createContext({
+        window: {
+            getComputedStyle: (el) => ({ marginBottom: `${el._baseMarginBottom}px` }),
+        },
+        document: { addEventListener() {} },
+        console,
+    });
+    vm.runInContext(script, fitCtx);
+    fitCtx.fitDisplayMath({
+        querySelectorAll: (sel) => (sel === 'mjx-container[display="true"]' ? [subpixelMath, wideMath] : []),
+    });
+    assert.equal(subpixelMath.style.transform, undefined);
+    assert.equal(subpixelMath.style.marginBottom, undefined);
+    assert.equal(wideMath.style.transform, 'scale(0.5)');
+    assert.equal(wideMath.style.marginBottom, '-34.77px');
 });

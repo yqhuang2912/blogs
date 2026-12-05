@@ -2879,7 +2879,8 @@ function fitDisplayMath(root = document, { forceFit = false } = {}) {
         math.style.removeProperty('margin-bottom');
         math.removeAttribute('data-fit-scale');
 
-        const parentWidth = math.parentElement?.clientWidth || 0;
+        const parentRectWidth = math.parentElement?.getBoundingClientRect?.().width || 0;
+        const parentWidth = Math.max(math.parentElement?.clientWidth || 0, parentRectWidth);
         const content = math.firstElementChild;
         const mathWidth = Math.max(
             math.scrollWidth,
@@ -2887,7 +2888,8 @@ function fitDisplayMath(root = document, { forceFit = false } = {}) {
             content?.scrollWidth || 0,
             content?.getBoundingClientRect().width || 0,
         );
-        if (!parentWidth || mathWidth <= parentWidth) {
+        // 忽略 1px 以内的亚像素舍入误差，避免宽度 100% 的编号公式被误缩放并抹掉底部间距
+        if (!parentWidth || mathWidth <= parentWidth + 1) {
             math.classList.remove('is-expanded-scroll');
             delete math.dataset.restoreExpanded;
             removeMathExpandToggle(math);
@@ -2901,10 +2903,13 @@ function fitDisplayMath(root = document, { forceFit = false } = {}) {
         }
 
         const naturalHeight = math.getBoundingClientRect().height;
+        const baseMarginBottom = typeof window.getComputedStyle === 'function'
+            ? (Number.parseFloat(window.getComputedStyle(math).marginBottom) || 0)
+            : 0;
         math.style.width = `${100 / scale}%`;
         math.style.transform = `scale(${scale})`;
         math.style.transformOrigin = 'top left';
-        math.style.marginBottom = `${-naturalHeight * (1 - scale)}px`;
+        math.style.marginBottom = `${(baseMarginBottom - naturalHeight * (1 - scale)).toFixed(2)}px`;
         math.dataset.fitScale = scale.toFixed(4);
         syncMathExpandToggle(math, scale < 0.76);
     });
@@ -3030,7 +3035,7 @@ function initEquationReferences() {
         return;
     }
 
-    const refPattern = /(?:(?:公式|式子?|损失函数|等式|方程)\s*[（(]([0-9a-zA-Z._-]+)[）)]|[（(]([0-9a-zA-Z._-]+)[）)]\s*式)/g;
+    const refPattern = /(?:(?:公式|形式|式子?|损失函数|等式|方程)\s*[（(]([0-9a-zA-Z._-]+)[）)]|[（(]([0-9a-zA-Z._-]+)[）)]\s*式)/g;
     const skipTags = new Set(['A', 'BUTTON', 'CODE', 'PRE', 'SCRIPT', 'STYLE', 'MJX-CONTAINER', 'SVG', 'TEXTAREA']);
     const walker = document.createTreeWalker(contentRoot, NodeFilter.SHOW_TEXT);
     const candidates = [];
