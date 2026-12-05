@@ -54,6 +54,9 @@
         saveState: document.getElementById('save-state'),
         viewSwitch: document.getElementById('view-mode-switch'),
         openPublishedLink: document.getElementById('open-published-link'),
+        accountMenuWrap: document.getElementById('account-menu-wrap'),
+        accountMenuBtn: document.getElementById('account-menu-btn'),
+        accountMenu: document.getElementById('account-menu'),
         adminBadge: document.getElementById('admin-badge'),
         logoutBtn: document.getElementById('logout-btn'),
         remoteAuthGate: document.getElementById('remote-auth-gate'),
@@ -882,7 +885,8 @@
             els.textarea.scrollTop = 0;
             els.panePreview.scrollTop = 0;
 
-            els.filePill.textContent = `drafts/${doc.slug}.md`;
+            els.filePill.textContent = `${doc.slug}.md`;
+            els.filePill.title = `drafts/${doc.slug}.md`;
             els.filePill.removeAttribute('hidden');
             els.publishBtn.textContent = doc.published ? '更新文章' : '发布文章';
             if (doc.published && doc.postLink) {
@@ -1431,6 +1435,7 @@
         els.toggleSidebarBtn.title = `草稿列表 (${modKey}\\)`;
         els.saveBtn.title = `保存草稿 (${modKey}S)`;
         document.querySelector('[data-fmt="bold"]')?.setAttribute('title', `加粗 (${modKey}B)`);
+        document.querySelector('[data-fmt="italic"]')?.setAttribute('title', `斜体 (${modKey}I)`);
 
         const syncToggleLabel = els.syncScrollCheckbox?.closest('.ed-sync-toggle');
         const sidebarEl = document.getElementById('drafts-sidebar');
@@ -1650,12 +1655,48 @@
         els.saveBtn.addEventListener('click', () => saveCurrentDraft());
         els.publishBtn.addEventListener('click', () => publishCurrentDraft(false));
 
-        // 全局快捷键（模态弹窗打开时屏蔽，Escape 优先收起分类下拉菜单）
-        document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && openCategoryDropdowns.size > 0 && !state.activeModal) {
-                event.preventDefault();
-                openCategoryDropdowns.forEach((dd) => dd.close({ restoreFocus: true }));
+        const closeAccountMenu = ({ restoreFocus = false } = {}) => {
+            if (!els.accountMenu || els.accountMenu.hasAttribute('hidden')) {
                 return;
+            }
+            els.accountMenu.setAttribute('hidden', '');
+            els.accountMenuBtn?.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) {
+                els.accountMenuBtn?.focus();
+            }
+        };
+
+        els.accountMenuBtn?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (!els.accountMenu) return;
+            const isOpen = !els.accountMenu.hasAttribute('hidden');
+            if (isOpen) {
+                closeAccountMenu();
+            } else {
+                els.accountMenu.removeAttribute('hidden');
+                els.accountMenuBtn.setAttribute('aria-expanded', 'true');
+            }
+        });
+
+        document.addEventListener('click', (event) => {
+            if (els.accountMenuWrap && !els.accountMenuWrap.contains(event.target)) {
+                closeAccountMenu();
+            }
+        });
+
+        // 全局快捷键（模态弹窗打开时屏蔽，Escape 优先收起下拉菜单）
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !state.activeModal) {
+                if (els.accountMenu && !els.accountMenu.hasAttribute('hidden')) {
+                    event.preventDefault();
+                    closeAccountMenu({ restoreFocus: true });
+                    return;
+                }
+                if (openCategoryDropdowns.size > 0) {
+                    event.preventDefault();
+                    openCategoryDropdowns.forEach((dd) => dd.close({ restoreFocus: true }));
+                    return;
+                }
             }
             if (state.activeModal) {
                 return;
@@ -1791,6 +1832,9 @@
     function showRemoteLoginGate(message = '') {
         document.body.classList.add('is-remote-locked');
         els.remoteAuthGate?.removeAttribute('hidden');
+        els.accountMenuWrap?.setAttribute('hidden', '');
+        els.accountMenu?.setAttribute('hidden', '');
+        els.accountMenuBtn?.setAttribute('aria-expanded', 'false');
         els.adminBadge?.setAttribute('hidden', '');
         els.logoutBtn?.setAttribute('hidden', '');
         if (els.loginUsername && !els.loginUsername.value && REMOTE_ADAPTER?.adminUsername) {
@@ -1820,9 +1864,11 @@
     function unlockRemoteWorkspace(sessionInfo) {
         document.body.classList.remove('is-remote-locked');
         els.remoteAuthGate?.setAttribute('hidden', '');
+        els.accountMenuWrap?.removeAttribute('hidden');
         if (els.adminBadge && sessionInfo?.username) {
             els.adminBadge.textContent = `@${sessionInfo.username}`;
             els.adminBadge.removeAttribute('hidden');
+            els.accountMenuBtn?.setAttribute('title', `账号 (@${sessionInfo.username})`);
         }
         els.logoutBtn?.removeAttribute('hidden');
     }
@@ -1885,6 +1931,8 @@
         });
 
         els.logoutBtn?.addEventListener('click', async () => {
+            els.accountMenu?.setAttribute('hidden', '');
+            els.accountMenuBtn?.setAttribute('aria-expanded', 'false');
             if (state.dirty) {
                 const ok = await askConfirm('未保存的更改', '放弃当前改动并退出登录？', '放弃并退出', { destructive: true });
                 if (!ok) {

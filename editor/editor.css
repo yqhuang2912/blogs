@@ -18,65 +18,64 @@ body.editor-app [hidden] {
 }
 
 .ed-topbar {
-    flex: 0 0 50px;
-    display: flex;
+    flex: 0 0 48px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    justify-content: space-between;
     gap: 12px;
     padding: 0 14px;
     background: var(--bg-surface);
-    border-bottom: 1px solid var(--border-surface);
-    z-index: 10;
+    border-bottom: 1px solid var(--border-hairline);
+    z-index: 20;
 }
 
-.ed-topbar-left,
-.ed-topbar-right {
+.ed-topbar-left {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
 }
 
+.ed-topbar-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+}
+
 .ed-brand {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
+    flex-shrink: 0;
     user-select: none;
 }
 
 .ed-brand-name {
     font-weight: 700;
-    font-size: 14px;
+    font-size: 13.5px;
     color: var(--ink-primary);
-    letter-spacing: 0.02em;
-}
-
-.ed-brand-sub {
-    font-size: 11px;
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--bg-surface-subtle);
-    border: 1px solid var(--border-hairline);
-    color: var(--ink-muted);
+    letter-spacing: 0.01em;
 }
 
 .ed-file-pill {
-    max-width: 240px;
+    max-width: 210px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 2px 9px;
-    border-radius: 6px;
-    background: var(--bg-surface-subtle);
-    color: var(--ink-body);
+    color: var(--ink-muted);
     font-family: var(--code-font-family);
-    font-size: 11.5px;
+    font-size: 12px;
+    padding-left: 8px;
+    border-left: 1px solid var(--border-hairline);
 }
 
 .ed-save-state {
     font-size: 11.5px;
-    color: var(--ink-muted);
+    color: var(--ink-subtle);
     white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .ed-save-state.is-dirty {
@@ -497,10 +496,19 @@ body.editor-app [hidden] {
     overflow: hidden;
 }
 
+.ed-view-link {
+    color: var(--ink-muted);
+    text-decoration: none;
+}
+
+.ed-view-link:hover {
+    color: var(--ink-primary);
+    text-decoration: none;
+}
+
 .ed-meta-panel {
     background: var(--bg-surface);
-    border-bottom: 1px solid var(--border-hairline);
-    padding: 8px 14px;
+    padding: 12px 24px 4px;
 }
 
 .ed-meta-summary {
@@ -516,9 +524,10 @@ body.editor-app [hidden] {
     background: transparent;
     color: var(--ink-primary);
     font-family: inherit;
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 700;
-    padding: 3px 0;
+    letter-spacing: -0.01em;
+    padding: 2px 0;
     outline: none;
 }
 
@@ -766,15 +775,32 @@ body.editor-app [hidden] {
     font-weight: 600;
 }
 
-/* 格式工具条 */
+/* 格式工具条（统一 28×28 图标栏，预览模式下自动隐藏） */
 .ed-format-bar {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     gap: 4px;
-    padding: 6px 14px;
-    background: var(--bg-surface-subtle);
+    padding: 4px 18px 8px;
+    background: var(--bg-surface);
     border-bottom: 1px solid var(--border-hairline);
+}
+
+.ed-format-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.ed-shell[data-view="preview"] .ed-format-bar {
+    display: none;
+}
+
+.ed-fmt-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
 }
 
 .ed-meta-fields:not([hidden]) {
@@ -793,50 +819,58 @@ body.editor-app [hidden] {
 }
 
 .ed-fmt-btn {
-    height: 26px;
-    padding: 0 8px;
-    border: 1px solid transparent;
-    border-radius: 5px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
     background: transparent;
-    color: var(--ink-body);
+    color: var(--ink-muted);
     font-family: inherit;
     font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
+    flex-shrink: 0;
     transition: background-color var(--dur-micro) var(--ease-standard),
-                border-color var(--dur-micro) var(--ease-standard),
                 color var(--dur-micro) var(--ease-standard),
                 transform var(--dur-press) var(--ease-spring);
 }
 
+.ed-fmt-typo {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.ed-fmt-math {
+    font-family: Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-size: 14.5px;
+    font-weight: 600;
+}
+
 .ed-fmt-btn:active:not(:disabled) {
-    transform: scale(0.94);
+    transform: scale(0.92);
 }
 
 .ed-fmt-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.36;
     cursor: not-allowed;
 }
 
-.ed-fmt-btn code {
-    border: 0;
-    padding: 0;
-    margin: 0;
-    background: transparent;
-    color: inherit;
-    font-size: 11.5px;
-}
-
-.ed-fmt-btn:hover {
-    background: var(--bg-surface);
-    border-color: var(--border-hairline);
+.ed-fmt-btn:hover:not(:disabled) {
+    background: var(--bg-surface-subtle);
     color: var(--ink-primary);
 }
 
 .ed-fmt-sep {
     width: 1px;
     height: 14px;
-    background: var(--border-surface);
-    margin: 0 3px;
+    background: var(--border-hairline);
+    margin: 0 4px;
+    flex-shrink: 0;
 }
 
 /* 分屏区 */
@@ -1170,13 +1204,14 @@ body.editor-app [hidden] {
 }
 
 @media (max-width: 900px) {
-    .ed-file-pill {
+    .ed-file-pill,
+    .ed-brand-name {
         display: none;
     }
 
     .ed-sidebar {
         position: fixed;
-        top: 50px;
+        top: 48px;
         bottom: 0;
         left: 0;
         z-index: 30;
@@ -1192,26 +1227,100 @@ body.editor-app [hidden] {
     }
 }
 
-/* 远程管理员登录锁屏与顶部身份标识 */
+/* 远程管理员登录锁屏与右上角轻量账号菜单 */
 body.editor-app.is-remote-locked .ed-topbar,
 body.editor-app.is-remote-locked .ed-shell {
     display: none;
 }
 
+.ed-account-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.ed-account-trigger[aria-expanded="true"] {
+    background: var(--bg-surface-subtle);
+    color: var(--ink-primary);
+}
+
+.ed-account-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 172px;
+    padding: 5px;
+    border-radius: 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-surface);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+    z-index: 40;
+    animation: edMenuIn var(--dur-micro) var(--ease-spring) backwards;
+}
+
+.ed-account-info {
+    padding: 6px 9px 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ed-account-label {
+    font-size: 10.5px;
+    color: var(--ink-subtle);
+}
+
 .ed-admin-badge {
-    font-size: 12px;
+    font-size: 12.5px;
+    font-weight: 600;
     font-family: var(--code-font-family);
-    color: var(--link-sidebar);
-    background: rgba(5, 105, 5, 0.08);
-    padding: 3px 8px;
-    border-radius: 999px;
+    color: var(--ink-primary);
     white-space: nowrap;
 }
 
+.ed-account-sep {
+    height: 1px;
+    background: var(--border-hairline);
+    margin: 3px 4px;
+}
+
+.ed-account-item {
+    width: 100%;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-body);
+    padding: 6px 9px;
+    font-family: inherit;
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    transition: background-color var(--dur-micro) var(--ease-standard),
+                color var(--dur-micro) var(--ease-standard),
+                transform var(--dur-press) var(--ease-spring);
+}
+
+.ed-account-item:hover {
+    background: var(--bg-surface-subtle);
+    color: var(--ink-primary);
+}
+
+.ed-account-item.is-danger:hover {
+    background: rgba(201, 59, 59, 0.1);
+    color: #c93b3b;
+}
+
 @media screen and (prefers-color-scheme: dark) {
-    .ed-admin-badge {
-        background: rgba(107, 201, 114, 0.14);
+    .ed-account-item.is-danger:hover {
+        background: rgba(255, 123, 114, 0.14);
+        color: #ff7b72;
     }
+}
+
+.ed-account-item:active {
+    transform: scale(0.97);
 }
 
 .ed-auth-gate {
