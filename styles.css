@@ -2442,17 +2442,17 @@ h1.post-title {
 }
 
 .post-nav .prev-post::before {
-    content: "\2190";
+    content: "\2039";
     color: var(--ink-subtle);
-    font-size: 13px;
+    font-size: 15px;
     line-height: 1;
     transition: transform var(--dur-state) var(--ease-spring), color var(--dur-micro) var(--ease-standard);
 }
 
 .post-nav .next-post::after {
-    content: "\2192";
+    content: "\203A";
     color: var(--ink-subtle);
-    font-size: 13px;
+    font-size: 15px;
     line-height: 1;
     transition: transform var(--dur-state) var(--ease-spring), color var(--dur-micro) var(--ease-standard);
 }
