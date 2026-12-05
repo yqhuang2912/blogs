@@ -7,8 +7,9 @@
     "generate:posts": "node scripts/generate-post-manifest.js",
     "create:post": "node scripts/create-post-from-markdown.js",
     "post": "node scripts/manage-posts.js",
+    "editor": "node scripts/editor-server.js",
     "posts:list": "node scripts/manage-posts.js --list",
-    "check": "node tests/security.test.js && node tests/ui.test.js && node tests/manager.test.js && node scripts/check-site.js",
+    "check": "node tests/security.test.js && node tests/ui.test.js && node tests/manager.test.js && node tests/editor.test.js && node scripts/check-site.js",
     "build": "node scripts/build-site.js"
   },
   "engines": {
