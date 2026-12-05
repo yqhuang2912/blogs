@@ -64,7 +64,7 @@
     --accent-orange: #F60;
     --accent-orange-hover: #f7800a;
     --accent-blue: #4183c4;
-    --accent-strong: red;
+    --accent-strong: #1f2328;
     --math-color: blue;
     --table-color: blue;
     --table-hover-bg: #f5f5f5;
@@ -180,7 +180,7 @@
         --accent-orange: #ff9447;
         --accent-orange-hover: #ffad6b;
         --accent-blue: #6aa9f0;
-        --accent-strong: #ff7b72;
+        --accent-strong: #f1f5f9;
         --math-color: #82bfff;
         --table-color: #82bfff;
         --table-hover-bg: rgba(130, 191, 255, 0.08);
@@ -297,7 +297,7 @@
         --accent-orange: #ff9447;
         --accent-orange-hover: #ffad6b;
         --accent-blue: #6aa9f0;
-        --accent-strong: #ff7b72;
+        --accent-strong: #f1f5f9;
         --math-color: #82bfff;
         --table-color: #82bfff;
         --table-hover-bg: rgba(130, 191, 255, 0.08);
@@ -2315,7 +2315,7 @@ mjx-container[display="true"] {
 
 .post-content strong,
 .single-post-content strong {
-    font-weight: normal;
+    font-weight: 600;
     color: var(--accent-strong);
 }
 
