@@ -3805,25 +3805,16 @@ code {
     body {
         margin: 0;
         padding: 0;
-        background: var(--bg-surface);
+        background: var(--bg-frame);
     }
 
     .page-container {
+        --layout-h-padding: 8px;
         max-width: none;
         margin: 0;
-        background-color: var(--bg-surface);
+        background-color: var(--bg-frame);
         box-shadow: none;
         border-radius: 0;
-    }
-
-    .top-bar {
-        margin: 0;
-        padding: 7px 14px 2px;
-        background: var(--bg-header-start);
-    }
-
-    .top-bar-container {
-        padding: 0;
     }
 
     .mobile-header-actions {
@@ -3844,14 +3835,10 @@ code {
     }
 
     .main-header {
-        margin: 0;
-        padding: 8px 14px 12px;
-        border-radius: 0;
-        box-shadow: none;
+        padding: 12px 6px 10px;
     }
 
     .header-container {
-        padding: 0;
         flex-direction: row;
         gap: 12px;
         align-items: center;
@@ -3860,29 +3847,13 @@ code {
 
     .main-content {
         flex-direction: column;
-        margin: 0;
-        padding: 14px 14px 20px;
+        padding: 12px;
         gap: 12px;
-        border: 0;
-        border-radius: 0;
-        box-shadow: none;
     }
 
     .wrapper {
         padding: 0;
         border-right: none;
-    }
-
-    .footer {
-        margin: 0;
-        padding: 14px 14px 18px;
-        color: var(--ink-subtle);
-        background: var(--bg-surface-subtle);
-        border-top: 1px solid var(--border-hairline);
-    }
-
-    .footer a {
-        color: var(--link-sidebar);
     }
 
     .post-header {
