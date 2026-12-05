@@ -354,31 +354,6 @@ const PRISM_RESOURCES = {
         ['line-numbers', 'https://cdn.jsdelivr.net/npm/prismjs@1.30.0/plugins/line-numbers/prism-line-numbers.min.js', 'sha384-6QJu8apxMmB9TiPVWzYKF5pRgKcz7snO0/QU+MrWmgBLECQjoa6erxX2VQ5t41Jd'],
     ],
 };
-const CODE_LANGUAGE_LABELS = {
-    bash: 'Bash',
-    sh: 'Shell',
-    shell: 'Shell',
-    zsh: 'Zsh',
-    python: 'Python',
-    py: 'Python',
-    latex: 'LaTeX',
-    tex: 'TeX',
-    javascript: 'JavaScript',
-    js: 'JavaScript',
-    typescript: 'TypeScript',
-    ts: 'TypeScript',
-    json: 'JSON',
-    html: 'HTML',
-    css: 'CSS',
-    yaml: 'YAML',
-    yml: 'YAML',
-    markdown: 'Markdown',
-    md: 'Markdown',
-    cpp: 'C++',
-    c: 'C',
-    sql: 'SQL',
-};
-
 let highlightReadyPromise;
 let manifestFetchPromise = null;
 let cachedPostList = null;
@@ -982,25 +957,6 @@ function rewriteSummaryAssetPaths(html, rootPrefix) {
     return html;
 }
 
-function detectCodeLanguageLabel(pre) {
-    const code = pre.querySelector('code');
-    if (!code) {
-        return '';
-    }
-    const classes = [...Array.from(code.classList || []), ...Array.from(pre.classList || [])];
-    for (const cls of classes) {
-        const match = cls.match(/^(?:language|lang)-([a-z0-9_+-]+)$/i);
-        if (match) {
-            const raw = match[1].toLowerCase();
-            if (raw === 'plaintext' || raw === 'text' || raw === 'none') {
-                return '';
-            }
-            return CODE_LANGUAGE_LABELS[raw] || raw.toUpperCase();
-        }
-    }
-    return '';
-}
-
 function enhanceCodeBlocks(root) {
     if (typeof document === 'undefined') {
         return;
@@ -1028,14 +984,6 @@ function enhanceCodeBlocks(root) {
 
         const toolbar = document.createElement('div');
         toolbar.className = 'code-toolbar';
-
-        const langLabel = detectCodeLanguageLabel(pre);
-        if (langLabel) {
-            const langBadge = document.createElement('span');
-            langBadge.className = 'code-lang-badge';
-            langBadge.textContent = langLabel;
-            toolbar.appendChild(langBadge);
-        }
 
         const copyButton = document.createElement('button');
         copyButton.type = 'button';

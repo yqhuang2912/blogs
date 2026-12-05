@@ -93,8 +93,6 @@
     --code-copy-bg: rgba(255, 255, 255, 0.92);
     --code-copy-ink: #5a6675;
     --code-copy-hover-bg: #fff;
-    --code-lang-bg: rgba(15, 23, 42, 0.06);
-    --code-lang-ink: #64707d;
 
     --sidebar-search-bg: #fffce0;
     --sidebar-search-border: #f0e68c;
@@ -212,8 +210,6 @@
         --code-copy-bg: rgba(38, 43, 52, 0.92);
         --code-copy-ink: #b8c2d0;
         --code-copy-hover-bg: #313846;
-        --code-lang-bg: rgba(255, 255, 255, 0.07);
-        --code-lang-ink: #9ca7b8;
 
         --sidebar-search-bg: #25241e;
         --sidebar-search-border: #43402d;
@@ -331,8 +327,6 @@
         --code-copy-bg: rgba(38, 43, 52, 0.92);
         --code-copy-ink: #b8c2d0;
         --code-copy-hover-bg: #313846;
-        --code-lang-bg: rgba(255, 255, 255, 0.07);
-        --code-lang-ink: #9ca7b8;
 
         --sidebar-search-bg: #25241e;
         --sidebar-search-border: #43402d;
@@ -1657,21 +1651,6 @@ mjx-container[display="true"] {
     z-index: 3;
 }
 
-.code-lang-badge {
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: var(--code-lang-bg);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    color: var(--code-lang-ink);
-    font-family: var(--code-font-family);
-    font-size: 10.5px;
-    line-height: 1.4;
-    letter-spacing: 0.02em;
-    user-select: none;
-    pointer-events: none;
-}
-
 .code-scroll {
     overflow: auto;
     max-width: 100%;
@@ -1737,7 +1716,7 @@ mjx-container[display="true"] {
 
 .code-block pre {
     margin: 0;
-    padding: var(--code-pad-y) calc(var(--code-pad-x) + 84px) var(--code-pad-y) var(--code-pad-x);
+    padding: var(--code-pad-y) calc(var(--code-pad-x) + 36px) var(--code-pad-y) var(--code-pad-x);
     border: none;
     border-radius: 0;
     overflow: visible;
@@ -2111,7 +2090,7 @@ mjx-container[display="true"] {
 
 .code-block pre.line-numbers {
     position: relative;
-    padding: var(--code-pad-y) calc(var(--code-pad-x) + 84px) var(--code-pad-y) var(--code-gutter-width);
+    padding: var(--code-pad-y) calc(var(--code-pad-x) + 36px) var(--code-pad-y) var(--code-gutter-width);
     counter-reset: linenumber;
 }
 
@@ -4127,7 +4106,7 @@ code {
     }
 
     .code-block pre.line-numbers {
-        padding: 11px 74px 11px var(--code-gutter-width);
+        padding: 11px 44px 11px var(--code-gutter-width);
     }
 
     .code-copy-btn {
