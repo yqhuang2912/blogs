@@ -3627,18 +3627,12 @@ function initHeadingAnchors() {
         btn.className = 'heading-copy-btn';
         btn.setAttribute('aria-label', '复制本节链接');
         btn.title = '复制本节链接';
-        btn.innerHTML = `
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-            </svg>
-            <span></span>
-        `;
+        btn.innerHTML = `<span class="heading-hash" aria-hidden="true">#</span><span class="heading-copy-feedback"></span>`;
 
         btn.addEventListener('click', async () => {
             const url = new URL(window.location.href);
             url.hash = targetId;
-            const labelEl = btn.querySelector('span');
+            const labelEl = btn.querySelector('.heading-copy-feedback');
             const prevTimer = copyResetTimers.get(btn);
             if (prevTimer) {
                 window.clearTimeout(prevTimer);
