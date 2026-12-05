@@ -261,7 +261,6 @@ test('Batch 2 guards stale search renders, retries failed index fetches, ranks p
     assert.match(script, /async function loadSearchIndex/);
     assert.match(script, /function buildSearchSnippetElement/);
     assert.match(script, /function initImageLightbox/);
-    assert.match(script, /function initReadingMeta/);
     assert.match(script, /function initRelatedPosts/);
     assert.match(styles, /@view-transition\s*\{/);
     assert.match(styles, /\.image-lightbox\s*\{[^}]*touch-action:\s*pinch-zoom/s);

@@ -2737,9 +2737,6 @@ async function typesetMath(container) {
         try {
             await mathJax.typesetPromise(targets);
             targets.forEach((target) => fitDisplayMath(target));
-            if (document.querySelector('.single-post-content')) {
-                initReadingMeta();
-            }
         } catch (error) {
             console.error('MathJax typeset failed', error);
         }
@@ -2750,9 +2747,6 @@ async function typesetMath(container) {
         targets.forEach((target) => {
             mathJax.Hub.Queue(['Typeset', mathJax.Hub, target], () => {
                 fitDisplayMath(target);
-                if (document.querySelector('.single-post-content')) {
-                    initReadingMeta();
-                }
             });
         });
     }
@@ -3834,64 +3828,6 @@ function initPdfDownload() {
     });
 }
 
-function initReadingMeta() {
-    const contentRoot = document.querySelector('.single-post-content');
-    const postMeta = document.querySelector('.post > .post-header .post-meta');
-    if (!contentRoot || !postMeta) {
-        return;
-    }
-
-    const renderedEqCount = Array.from(contentRoot.querySelectorAll('mjx-container[display="true"]'))
-        .filter((el) => !el.parentElement?.closest('mjx-container')).length;
-
-    const clone = contentRoot.cloneNode(true);
-    const sourceMathBlocks = clone.querySelectorAll('.math-block').length;
-    clone.querySelectorAll('script, style, mjx-container, .math-block, .heading-copy-btn, .math-expand-row, .code-toolbar').forEach((n) => n.remove());
-
-    const rawText = clone.textContent || '';
-    const fallbackDisplayMathCount = (rawText.match(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g) || []).length;
-    const eqCount = renderedEqCount > 0 ? renderedEqCount : (sourceMathBlocks + fallbackDisplayMathCount);
-
-    const cleanText = rawText
-        .replace(/\$\$[\s\S]+?\$\$/g, ' ')
-        .replace(/\\\[[\s\S]+?\\\]/g, ' ')
-        .replace(/\$[^$\n]+\$/g, ' ');
-    const cjkCount = (cleanText.match(/[\u4e00-\u9fff]/g) || []).length;
-    const latinWords = (cleanText.replace(/[\u4e00-\u9fff]/g, ' ').match(/[a-zA-Z0-9_]+/g) || []).length;
-
-    const existingSpan = postMeta.querySelector('.meta-reading-time');
-    if (cjkCount + latinWords < 60 && eqCount === 0) {
-        return;
-    }
-
-    const minutes = Math.max(1, Math.round((cjkCount / 360) + (latinWords / 220) + (eqCount * 0.25)));
-    if (existingSpan) {
-        existingSpan.textContent = `约 ${minutes} 分钟阅读`;
-        return;
-    }
-
-    const pdfBtn = postMeta.querySelector('[data-download-pdf]');
-    const hasMetaBefore = Boolean(postMeta.querySelector('.meta-item'));
-
-    const frag = document.createDocumentFragment();
-    if (hasMetaBefore) {
-        const divider = document.createElement('span');
-        divider.className = 'meta-divider';
-        divider.textContent = '|';
-        frag.appendChild(divider);
-    }
-    const span = document.createElement('span');
-    span.className = 'meta-item meta-reading-time';
-    span.textContent = `约 ${minutes} 分钟阅读`;
-    frag.appendChild(span);
-
-    if (pdfBtn) {
-        postMeta.insertBefore(frag, pdfBtn);
-    } else {
-        postMeta.appendChild(frag);
-    }
-}
-
 function initRelatedPosts(rootPrefix, posts) {
     const article = document.querySelector('article.post');
     const metadataScript = document.getElementById('post-metadata');
@@ -4379,14 +4315,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         initContentOverview();
         initHeadingAnchors();
         initReadingProgress();
-        initReadingMeta();
         initRelatedPosts(rootPrefix, posts);
         initImageLightbox();
 
         highlightCodeBlocks(document.body);
         typesetMath(document.body).then(() => {
             initEquationReferences();
-            initReadingMeta();
         });
     }
 

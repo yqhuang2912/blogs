@@ -76,7 +76,6 @@
         previewMeta: document.getElementById('preview-meta'),
         previewContent: document.getElementById('preview-content'),
         statWords: document.getElementById('stat-words'),
-        statReading: document.getElementById('stat-reading'),
         statCursor: document.getElementById('stat-cursor'),
         syncScrollCheckbox: document.getElementById('sync-scroll-checkbox'),
         uploadImageBtn: document.getElementById('upload-image-btn'),
@@ -515,7 +514,7 @@
         syncCategoryDropdownOptions();
     }
 
-    function updatePreviewHeader(readingMinutes = null) {
+    function updatePreviewHeader() {
         const title = els.metaTitle.value.trim() || '未命名文章';
         const dateStr = els.metaDate.value || new Date().toISOString().slice(0, 10);
         const parsedDate = new Date(`${dateStr}T00:00:00`);
@@ -536,12 +535,6 @@
             const span = document.createElement('span');
             span.className = 'meta-item meta-tags';
             span.textContent = `标签：${tags.join('、')}`;
-            segments.push(span);
-        }
-        if (readingMinutes) {
-            const span = document.createElement('span');
-            span.className = 'meta-item meta-reading-time';
-            span.textContent = `约 ${readingMinutes} 分钟阅读`;
             segments.push(span);
         }
 
@@ -729,8 +722,7 @@
             }
             els.previewContent.innerHTML = data.html || '<p class="ed-preview-placeholder">暂无正文内容</p>';
             els.statWords.textContent = `${data.wordCount} 字`;
-            els.statReading.textContent = `约 ${data.readingMinutes} 分钟阅读`;
-            updatePreviewHeader(data.readingMinutes);
+            updatePreviewHeader();
 
             enhancePreviewCodeBlocks(els.previewContent);
             await highlightPreviewCode(els.previewContent);

@@ -1184,11 +1184,6 @@ mjx-container[display="true"] {
     font-weight: 600;
 }
 
-.meta-reading-time {
-    color: var(--ink-body);
-    font-variant-numeric: tabular-nums;
-}
-
 /* 文末延伸阅读 */
 .related-posts {
     margin-top: 26px;
