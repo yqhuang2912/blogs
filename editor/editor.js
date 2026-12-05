@@ -1,12 +1,15 @@
 (() => {
     const EDITOR_TOKEN = document.querySelector('meta[name="editor-token"]')?.getAttribute('content') || '';
+    const REMOTE_ADAPTER = window.BLOG_EDITOR_ADAPTER || null;
+    const IS_REMOTE = Boolean(REMOTE_ADAPTER);
+    const BASE_PREFIX = IS_REMOTE ? '../' : '/';
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const DEFAULT_CATEGORIES = ['计算成像', '人工智能', '工程实践', '数学研究'];
     const CATEGORY_ICONS = {
-        '计算成像': '/icons/ct-scan.png',
-        '人工智能': '/icons/technology.png',
-        '工程实践': '/icons/implementation.png',
-        '数学研究': '/icons/algorithm.png',
+        '计算成像': `${BASE_PREFIX}icons/ct-scan.png`,
+        '人工智能': `${BASE_PREFIX}icons/technology.png`,
+        '工程实践': `${BASE_PREFIX}icons/implementation.png`,
+        '数学研究': `${BASE_PREFIX}icons/algorithm.png`,
     };
 
     const PRISM_RESOURCES = {
@@ -52,6 +55,16 @@
         saveState: document.getElementById('save-state'),
         viewSwitch: document.getElementById('view-mode-switch'),
         openPublishedLink: document.getElementById('open-published-link'),
+        adminBadge: document.getElementById('admin-badge'),
+        logoutBtn: document.getElementById('logout-btn'),
+        remoteAuthGate: document.getElementById('remote-auth-gate'),
+        remoteLoginForm: document.getElementById('remote-login-form'),
+        loginUsername: document.getElementById('login-username'),
+        loginPassword: document.getElementById('login-password'),
+        loginPasswordToggle: document.getElementById('login-password-toggle'),
+        loginRemember: document.getElementById('login-remember'),
+        loginError: document.getElementById('remote-login-error'),
+        loginSubmitBtn: document.getElementById('login-submit-btn'),
         themeToggleBtn: document.getElementById('theme-toggle-btn'),
         saveBtn: document.getElementById('save-btn'),
         publishBtn: document.getElementById('publish-btn'),
@@ -109,6 +122,9 @@
     }
 
     async function apiFetch(url, options = {}) {
+        if (REMOTE_ADAPTER) {
+            return REMOTE_ADAPTER.request(url, options);
+        }
         const headers = new Headers(options.headers || {});
         if (options.method && options.method !== 'GET' && options.method !== 'HEAD') {
             headers.set('X-Editor-Token', EDITOR_TOKEN);
@@ -930,10 +946,17 @@
                 syncActionButtons();
             }
             await loadDraftList();
-            showToast(
-                result.mode === 'create' ? '文章已发布并更新清单' : '文章 HTML 与清单已更新',
-                { type: 'success', linkHref: result.link, linkText: '查看文章 ↗', duration: 5000 },
-            );
+            if (result.remoteTriggered) {
+                showToast(
+                    '已提交发布到 GitHub，线上约 25 秒自动编译部署',
+                    { type: 'success', linkHref: result.actionsUrl || result.link, linkText: '查看部署进度 ↗', duration: 7000 },
+                );
+            } else {
+                showToast(
+                    result.mode === 'create' ? '文章已发布并更新清单' : '文章 HTML 与清单已更新',
+                    { type: 'success', linkHref: result.link, linkText: '查看文章 ↗', duration: 5000 },
+                );
+            }
         } catch (error) {
             state.publishing = false;
             els.publishBtn.textContent = originalText;
@@ -1372,16 +1395,150 @@
         });
     }
 
+    function resetEditorWorkspace() {
+        state.drafts = [];
+        state.activeSlug = null;
+        state.activeDraft = null;
+        state.lastMtimeMs = null;
+        state.dirty = false;
+        els.metaTitle.value = '';
+        els.metaDate.value = '';
+        metaCategoryDropdown?.setValues([]);
+        els.metaTags.value = '';
+        els.metaIsDraft.checked = false;
+        els.textarea.value = '';
+        els.filePill.setAttribute('hidden', '');
+        els.openPublishedLink.setAttribute('hidden', '');
+        els.draftList.innerHTML = '<li class="ed-list-empty">请先登录管理员账号…</li>';
+        els.previewContent.innerHTML = '<p class="ed-preview-placeholder">右侧将按「慢变量」线上真实样式实时渲染公式、代码、图片与排版。</p>';
+        setDirty(false);
+    }
+
+    function showRemoteLoginGate(message = '') {
+        document.body.classList.add('is-remote-locked');
+        els.remoteAuthGate?.removeAttribute('hidden');
+        els.adminBadge?.setAttribute('hidden', '');
+        els.logoutBtn?.setAttribute('hidden', '');
+        if (els.loginUsername && !els.loginUsername.value && REMOTE_ADAPTER?.adminUsername) {
+            els.loginUsername.value = REMOTE_ADAPTER.adminUsername;
+        }
+        if (els.loginPassword) {
+            els.loginPassword.value = '';
+        }
+        if (els.loginError) {
+            if (message) {
+                els.loginError.textContent = message;
+                els.loginError.removeAttribute('hidden');
+            } else {
+                els.loginError.textContent = '';
+                els.loginError.setAttribute('hidden', '');
+            }
+        }
+        window.setTimeout(() => {
+            if (els.loginUsername?.value) {
+                els.loginPassword?.focus();
+            } else {
+                els.loginUsername?.focus();
+            }
+        }, 40);
+    }
+
+    function unlockRemoteWorkspace(sessionInfo) {
+        document.body.classList.remove('is-remote-locked');
+        els.remoteAuthGate?.setAttribute('hidden', '');
+        if (els.adminBadge && sessionInfo?.username) {
+            els.adminBadge.textContent = `@${sessionInfo.username}`;
+            els.adminBadge.removeAttribute('hidden');
+        }
+        els.logoutBtn?.removeAttribute('hidden');
+    }
+
+    async function loadInitialDocuments() {
+        await loadDraftList();
+        const requestedSlug = new URLSearchParams(window.location.search).get('slug');
+        const initial = (requestedSlug && state.drafts.find((d) => d.slug === requestedSlug)?.slug)
+            || state.drafts[0]?.slug;
+        if (initial) {
+            await openDraft(initial, { force: true });
+        }
+    }
+
+    function bindRemoteAuthEvents() {
+        if (!IS_REMOTE || !REMOTE_ADAPTER) {
+            return;
+        }
+        REMOTE_ADAPTER.setAuthLostHandler?.((reason) => {
+            resetEditorWorkspace();
+            showRemoteLoginGate(reason || '登录凭证已失效，请重新登录');
+        });
+
+        els.loginPasswordToggle?.addEventListener('click', () => {
+            if (!els.loginPassword) {
+                return;
+            }
+            const nextType = els.loginPassword.type === 'password' ? 'text' : 'password';
+            els.loginPassword.type = nextType;
+            els.loginPasswordToggle.textContent = nextType === 'password' ? '显示' : '隐藏';
+        });
+
+        els.remoteLoginForm?.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (els.loginError) {
+                els.loginError.setAttribute('hidden', '');
+            }
+            const username = els.loginUsername?.value.trim() || '';
+            const password = els.loginPassword?.value.trim() || '';
+            const rememberSession = Boolean(els.loginRemember?.checked);
+
+            if (els.loginSubmitBtn) {
+                els.loginSubmitBtn.disabled = true;
+                els.loginSubmitBtn.textContent = '验证权限中…';
+            }
+            try {
+                const sessionInfo = await REMOTE_ADAPTER.login({ username, password, rememberSession });
+                unlockRemoteWorkspace(sessionInfo);
+                await loadInitialDocuments();
+                showToast(`已以管理员 @${sessionInfo.username} 登录`, { type: 'success', duration: 2400 });
+            } catch (error) {
+                if (els.loginError) {
+                    els.loginError.textContent = error.message || '登录失败，请检查账号与管理密码';
+                    els.loginError.removeAttribute('hidden');
+                }
+            } finally {
+                if (els.loginSubmitBtn) {
+                    els.loginSubmitBtn.disabled = false;
+                    els.loginSubmitBtn.textContent = '登录写作台';
+                }
+            }
+        });
+
+        els.logoutBtn?.addEventListener('click', async () => {
+            if (state.dirty) {
+                const ok = await askConfirm('未保存的更改', '当前文章还有未保存的改动，退出登录将清空当前会话，确定退出吗？', '放弃并退出');
+                if (!ok) {
+                    return;
+                }
+            }
+            REMOTE_ADAPTER.logout();
+            resetEditorWorkspace();
+            showRemoteLoginGate();
+            showToast('已退出管理员登录', { type: 'info', duration: 2200 });
+        });
+    }
+
     async function bootstrap() {
         bindEvents();
-        try {
-            await loadDraftList();
-            const requestedSlug = new URLSearchParams(window.location.search).get('slug');
-            const initial = (requestedSlug && state.drafts.find((d) => d.slug === requestedSlug)?.slug)
-                || state.drafts[0]?.slug;
-            if (initial) {
-                await openDraft(initial, { force: true });
+        if (IS_REMOTE && REMOTE_ADAPTER) {
+            bindRemoteAuthEvents();
+            const restored = await REMOTE_ADAPTER.restoreSession();
+            if (!restored) {
+                showRemoteLoginGate();
+                return;
             }
+            unlockRemoteWorkspace(restored);
+        }
+        try {
+            await loadInitialDocuments();
         } catch (error) {
             showToast(`初始化失败：${error.message}`, { type: 'error' });
         }

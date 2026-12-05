@@ -18,6 +18,13 @@ const PUBLIC_ENTRIES = [
 ];
 const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js';
 const MATHJAX_INTEGRITY = 'sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei';
+const MARKDOWN_IT_URL = 'https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js';
+const MARKDOWN_IT_INTEGRITY = 'sha384-wLhprpjsmjc/XYIcF+LpMxd8yS1gss6jhevOp6F6zhiIoFK6AmHtm4bGKtehTani';
+const DOMPURIFY_URL = 'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js';
+const DOMPURIFY_INTEGRITY = 'sha384-eEu5CTj3qGvu9PdJuS+YlkNi7d2XxQROAFYOr59zgObtlcux1ae1Il3u7jvdCSWu';
+const REMOTE_EDITOR_REPO = process.env.EDITOR_REPO || 'yqhuang2912/blogs';
+const REMOTE_EDITOR_BRANCH = process.env.EDITOR_BRANCH || 'master';
+const REMOTE_EDITOR_ADMIN = process.env.EDITOR_ADMIN || REMOTE_EDITOR_REPO.split('/')[0];
 function normalizeSiteUrl(rawUrl) {
     const fallback = 'https://yqhuang2912.github.io/blogs/';
     const trimmed = String(rawUrl || fallback).trim() || fallback;
@@ -736,6 +743,76 @@ async function optimizeHtml() {
         buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, rootPrefix: notFoundRootPrefix }),
         'utf8',
     );
+    return { styleHash, scriptHash };
+}
+
+function buildRemoteEditorHtml(templateHtml, {
+    styleHash = '',
+    editorCssHash = '',
+    adapterJsHash = '',
+    editorJsHash = '',
+    repo = REMOTE_EDITOR_REPO,
+    branch = REMOTE_EDITOR_BRANCH,
+    admin = REMOTE_EDITOR_ADMIN,
+} = {}) {
+    const remoteMeta = [
+        '<meta name="robots" content="noindex, nofollow">',
+        '<meta name="editor-mode" content="remote">',
+        `<meta name="editor-repo" content="${escapeHtml(repo)}">`,
+        `<meta name="editor-branch" content="${escapeHtml(branch)}">`,
+        `<meta name="editor-admin" content="${escapeHtml(admin)}">`,
+    ].join('\n    ');
+
+    const remoteScripts = [
+        `<script src="${MARKDOWN_IT_URL}" integrity="${MARKDOWN_IT_INTEGRITY}" crossorigin="anonymous"></script>`,
+        `<script src="${DOMPURIFY_URL}" integrity="${DOMPURIFY_INTEGRITY}" crossorigin="anonymous"></script>`,
+        `<script src="./github-adapter.js${adapterJsHash ? `?v=${adapterJsHash}` : ''}"></script>`,
+        `<script src="./editor.js${editorJsHash ? `?v=${editorJsHash}` : ''}"></script>`,
+    ].join('\n    ');
+
+    return String(templateHtml)
+        .replace(/<meta\s+name="editor-token"\s+content="[^"]*">\s*/i, `${remoteMeta}\n    `)
+        .replace(/href="\/styles\.css"/g, `href="../styles.css${styleHash ? `?v=${styleHash}` : ''}"`)
+        .replace(/href="\/editor\/editor\.css"/g, `href="./editor.css${editorCssHash ? `?v=${editorCssHash}` : ''}"`)
+        .replace(/(href|src)="\/icons\//g, '$1="../icons/')
+        .replace('<body class="editor-app">', '<body class="editor-app is-remote-locked">')
+        .replace(
+            '<section class="ed-auth-gate" id="remote-auth-gate" aria-label="管理员登录" hidden>',
+            '<section class="ed-auth-gate" id="remote-auth-gate" aria-label="管理员登录">',
+        )
+        .replace('<script src="/editor/editor.js"></script>', remoteScripts);
+}
+
+async function buildRemoteEditorBundle({ styleHash = '' } = {}) {
+    const editorSrcDir = path.join(ROOT, 'editor');
+    const editOutDir = path.join(OUTPUT, 'edit');
+    await fs.mkdir(editOutDir, { recursive: true });
+
+    const [indexTpl, editorCss, adapterJs, editorJs] = await Promise.all([
+        fs.readFile(path.join(editorSrcDir, 'index.html'), 'utf8'),
+        fs.readFile(path.join(editorSrcDir, 'editor.css'), 'utf8'),
+        fs.readFile(path.join(editorSrcDir, 'github-adapter.js'), 'utf8'),
+        fs.readFile(path.join(editorSrcDir, 'editor.js'), 'utf8'),
+    ]);
+
+    const shortHash = (content) => crypto.createHash('sha256').update(content).digest('hex').slice(0, 10);
+    const editorCssHash = shortHash(editorCss);
+    const adapterJsHash = shortHash(adapterJs);
+    const editorJsHash = shortHash(editorJs);
+
+    const remoteHtml = buildRemoteEditorHtml(indexTpl, {
+        styleHash,
+        editorCssHash,
+        adapterJsHash,
+        editorJsHash,
+    });
+
+    await Promise.all([
+        fs.writeFile(path.join(editOutDir, 'index.html'), remoteHtml, 'utf8'),
+        fs.writeFile(path.join(editOutDir, 'editor.css'), editorCss, 'utf8'),
+        fs.writeFile(path.join(editOutDir, 'github-adapter.js'), adapterJs, 'utf8'),
+        fs.writeFile(path.join(editOutDir, 'editor.js'), editorJs, 'utf8'),
+    ]);
 }
 
 async function main() {
@@ -751,9 +828,10 @@ async function main() {
         const destination = path.join(OUTPUT, entry);
         await fs.cp(source, destination, { recursive: true });
     }
-    await optimizeHtml();
+    const { styleHash } = await optimizeHtml();
+    await buildRemoteEditorBundle({ styleHash });
     await fs.writeFile(path.join(OUTPUT, '.nojekyll'), '', 'utf8');
-    console.log(`Built public site with ${PUBLIC_ENTRIES.length} entries in _site/.`);
+    console.log(`Built public site with ${PUBLIC_ENTRIES.length} entries + /edit/ in _site/.`);
 }
 
 if (require.main === module) {
@@ -765,6 +843,7 @@ if (require.main === module) {
 
 module.exports = {
     buildNotFoundHtml,
+    buildRemoteEditorHtml,
     buildRssXml,
     buildSitemapXml,
     buildStructuredMetaHtml,

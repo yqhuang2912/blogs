@@ -336,4 +336,201 @@ test('public site build output never includes local editor assets or server scri
         }
         assert.equal(exists, false, `Public _site must not contain ${target}`);
     }
+
+    // Remote /edit/ static bundle is emitted cleanly without local server tokens
+    const editHtml = await fs.readFile(path.join(siteDir, 'edit', 'index.html'), 'utf8');
+    assert.match(editHtml, /<meta name="editor-mode" content="remote">/);
+    assert.match(editHtml, /<meta name="robots" content="noindex, nofollow">/);
+    assert.match(editHtml, /class="editor-app is-remote-locked"/);
+    assert.match(editHtml, /integrity="sha384-/);
+    assert.match(editHtml, /src="\.\/github-adapter\.js/);
+    assert.doesNotMatch(editHtml, /__EDITOR_TOKEN__|editor-token|editor-server/);
+});
+
+test('remote GitHub adapter enforces admin auth, YAML round-trip, image checks, and publish commits', async () => {
+    const adapterMod = require('../editor/github-adapter');
+    const {
+        createGitHubRemoteAdapter,
+        decodeUtf8Base64,
+        encodeUtf8Base64,
+        parseDataUrlImage,
+        renderRemoteMarkdownPreview,
+        serializeDraftMarkdown,
+        splitMarkdownDocument,
+    } = adapterMod;
+
+    // UTF-8 Base64 & YAML round-trip
+    const sampleDoc = `---
+title: "远程编辑: 测试 #1"
+createdAt: 2026-12-05
+categories:
+  - 人工智能
+  - 数学研究
+tags:
+  - LLM
+draft: true
+id: "11500"
+---
+
+正文包含 **中文（加粗）** 与公式 $x_1 + x_2 = 1$。
+`;
+    assert.equal(decodeUtf8Base64(encodeUtf8Base64(sampleDoc)), sampleDoc);
+    const parsed = splitMarkdownDocument(sampleDoc);
+    assert.equal(parsed.title, '远程编辑: 测试 #1');
+    assert.deepEqual(parsed.categories, ['人工智能', '数学研究']);
+    assert.equal(parsed.isDraft, true);
+    const rebuilt = serializeDraftMarkdown(parsed);
+    assert.match(rebuilt, /id: "11500"/);
+    assert.equal(splitMarkdownDocument(rebuilt).title, '远程编辑: 测试 #1');
+
+    // Preview protects math, handles CJK bold, strips scripts, rewrites relative images
+    const { marked } = require('marked');
+    const previewHtml = renderRemoteMarkdownPreview(
+        '涉及**数据过滤（data）**、公式 $a_1 + b_1$、<script>alert(1)</script> ![图](./images/demo.png)',
+        {
+            markdownItFactory: () => ({ render: (src) => marked.parse(src) }),
+            owner: 'yqhuang2912',
+            repo: 'blogs',
+            branch: 'master',
+        },
+    );
+    assert.match(previewHtml, /<strong>数据过滤（data）<\/strong>/);
+    assert.match(previewHtml, /\$a_1 \+ b_1\$/);
+    assert.match(previewHtml, /https:\/\/raw\.githubusercontent\.com\/yqhuang2912\/blogs\/master\/drafts\/images\/demo\.png/);
+    assert.doesNotMatch(previewHtml, /<script|alert\(1\)/i);
+
+    // Image magic-byte check
+    const okImg = parseDataUrlImage(`data:image/png;base64,${VALID_1X1_PNG.toString('base64')}`);
+    assert.equal(okImg.ext, 'png');
+    assert.throws(() => parseDataUrlImage(`data:image/jpeg;base64,${VALID_1X1_PNG.toString('base64')}`), /不匹配/);
+
+    // Mock GitHub API for login + draft CRUD + publish commit verification
+    const repoFiles = new Map([
+        ['posts/manifest.json', {
+            sha: 'sha-manifest',
+            content: encodeUtf8Base64(JSON.stringify({ posts: [{ slug: 'existing-post', id: '11401', title: 'Old' }] })),
+        }],
+        ['drafts/demo-post.md', {
+            sha: 'sha-v1',
+            content: encodeUtf8Base64(sampleDoc),
+        }],
+    ]);
+    const commitMessages = [];
+    let mockPushPerm = true;
+    let mockUserLogin = 'yqhuang2912';
+
+    const fakeFetch = async (url, init = {}) => {
+        const method = (init.method || 'GET').toUpperCase();
+        const parsedUrl = new URL(url);
+        const makeRes = (status, data) => ({
+            ok: status >= 200 && status < 300,
+            status,
+            json: async () => data,
+        });
+
+        if (parsedUrl.pathname === '/user') {
+            if (init.headers.Authorization !== 'Bearer valid-pat') {
+                return makeRes(401, { message: 'Bad credentials' });
+            }
+            return makeRes(200, { login: mockUserLogin });
+        }
+        if (parsedUrl.pathname === '/repos/yqhuang2912/blogs') {
+            return makeRes(200, { permissions: { push: mockPushPerm } });
+        }
+        const contentsPrefix = '/repos/yqhuang2912/blogs/contents/';
+        if (parsedUrl.pathname.startsWith(contentsPrefix)) {
+            const relPath = decodeURIComponent(parsedUrl.pathname.slice(contentsPrefix.length));
+            if (method === 'GET') {
+                if (relPath === 'drafts') {
+                    return makeRes(200, [{ type: 'file', name: 'demo-post.md', sha: repoFiles.get('drafts/demo-post.md').sha }]);
+                }
+                const file = repoFiles.get(relPath);
+                return file ? makeRes(200, file) : makeRes(404, { message: 'Not Found' });
+            }
+            if (method === 'PUT') {
+                const body = JSON.parse(init.body);
+                const existing = repoFiles.get(relPath);
+                if (existing && body.sha && body.sha !== existing.sha) {
+                    return makeRes(409, { message: 'sha conflict' });
+                }
+                const nextSha = `sha-v${commitMessages.length + 2}`;
+                commitMessages.push({ relPath, message: body.message });
+                repoFiles.set(relPath, { sha: nextSha, content: body.content });
+                return makeRes(200, { content: { sha: nextSha } });
+            }
+        }
+        return makeRes(404, { message: 'Unknown endpoint' });
+    };
+
+    const adapter = createGitHubRemoteAdapter({
+        owner: 'yqhuang2912',
+        repo: 'blogs',
+        branch: 'master',
+        adminUsername: 'yqhuang2912',
+        fetchImpl: fakeFetch,
+    });
+
+    // Rejects wrong username, bad token, wrong GitHub identity, or read-only token
+    await assert.rejects(() => adapter.login({ username: 'other', password: 'valid-pat' }), /管理员账号不匹配/);
+    await assert.rejects(() => adapter.login({ username: 'yqhuang2912', password: 'bad-pat' }), /密码无效/);
+    mockUserLogin = 'intruder';
+    await assert.rejects(() => adapter.login({ username: 'yqhuang2912', password: 'valid-pat' }), /不是本博客管理员/);
+    mockUserLogin = 'yqhuang2912';
+    mockPushPerm = false;
+    await assert.rejects(() => adapter.login({ username: 'yqhuang2912', password: 'valid-pat' }), /缺少写入权限/);
+
+    mockPushPerm = true;
+    const session = await adapter.login({ username: 'yqhuang2912', password: 'valid-pat' });
+    assert.equal(session.username, 'yqhuang2912');
+
+    // Read, save, and publish
+    const loaded = await adapter.request('/api/draft?slug=demo-post');
+    assert.equal(loaded.title, '远程编辑: 测试 #1');
+    assert.equal(loaded.isDraft, true);
+
+    const pubAsk = await adapter.request('/api/publish', {
+        method: 'POST',
+        body: JSON.stringify({ slug: 'demo-post', draft: loaded, expectedMtimeMs: loaded.mtimeMs, confirmPublishDraft: false }),
+    });
+    assert.equal(pubAsk.needsConfirm, true);
+    assert.equal(commitMessages.length, 0);
+
+    const pubDone = await adapter.request('/api/publish', {
+        method: 'POST',
+        body: JSON.stringify({ slug: 'demo-post', draft: loaded, expectedMtimeMs: loaded.mtimeMs, confirmPublishDraft: true }),
+    });
+    assert.equal(pubDone.ok, true);
+    assert.equal(pubDone.remoteTriggered, true);
+    assert.equal(commitMessages[0].message, 'publish(edit): demo-post');
+    assert.match(decodeUtf8Base64(repoFiles.get('drafts/demo-post.md').content), /draft: false/);
+});
+
+test('publish-remote-slug extracts valid publish commits and compiles non-draft posts safely', async (t) => {
+    const { extractPublishedSlugFromCommit, publishRemoteSlug } = require('../scripts/publish-remote-slug');
+
+    assert.equal(extractPublishedSlugFromCommit('publish(edit): my-post_1'), 'my-post_1');
+    assert.equal(extractPublishedSlugFromCommit('draft(edit): my-post_1'), null);
+    assert.equal(extractPublishedSlugFromCommit('publish(edit): ../etc/passwd'), null);
+    assert.equal(extractPublishedSlugFromCommit('Refine typography'), null);
+
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'blogs-remote-pub-'));
+    t.after(() => fs.rm(tempDir, { recursive: true, force: true }));
+    await fs.mkdir(path.join(tempDir, 'drafts'), { recursive: true });
+    await fs.mkdir(path.join(tempDir, 'posts'), { recursive: true });
+    await fs.writeFile(path.join(tempDir, 'posts', 'manifest.json'), JSON.stringify({
+        posts: [{ slug: 'updated-post', id: '11499' }],
+    }), 'utf8');
+    await fs.writeFile(path.join(tempDir, 'drafts', 'still-draft.md'), '---\ntitle: Draft\ndraft: true\n---\nbody\n', 'utf8');
+    await fs.writeFile(path.join(tempDir, 'drafts', 'updated-post.md'), '---\ntitle: Ready\ndraft: false\n---\nbody\n', 'utf8');
+
+    await assert.rejects(() => publishRemoteSlug('still-draft', { rootDir: tempDir }), /draft: true/);
+
+    const calls = [];
+    const res = await publishRemoteSlug('updated-post', {
+        rootDir: tempDir,
+        runner: async (args) => calls.push(args),
+    });
+    assert.equal(res.mode, 'update');
+    assert.equal(res.id, '11499');
+    assert.deepEqual(calls[0], ['drafts/updated-post.md', '--slug', 'updated-post', '--mode', 'update', '--id', '11499']);
 });

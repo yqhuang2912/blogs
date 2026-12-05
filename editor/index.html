@@ -63,9 +63,11 @@
         </div>
 
         <div class="ed-topbar-right">
+            <span class="ed-admin-badge" id="admin-badge" hidden></span>
             <a class="ed-ghost-btn" id="open-published-link" href="#" target="_blank" rel="noopener noreferrer" hidden>
                 查看文章 ↗
             </a>
+            <button type="button" class="ed-ghost-btn" id="logout-btn" hidden>退出登录</button>
             <button type="button" class="ed-icon-btn" id="theme-toggle-btn" aria-label="切换深浅色外观" title="切换深浅色外观">
                 <svg class="ed-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="4"></circle>
@@ -264,6 +266,49 @@
             </div>
         </div>
     </div>
+
+    <!-- 远程管理员登录锁屏（仅线上 /edit/ 远程模式启用） -->
+    <section class="ed-auth-gate" id="remote-auth-gate" aria-label="管理员登录" hidden>
+        <div class="ed-auth-card">
+            <div class="ed-auth-header">
+                <img src="/icons/deceleration.png" alt="" width="34" height="34">
+                <div>
+                    <h1>慢变量 · 写作台</h1>
+                    <p>远程编辑仅对博客管理员开放，请验证账号与密码后继续</p>
+                </div>
+            </div>
+            <form class="ed-auth-form" id="remote-login-form" novalidate>
+                <label class="ed-field">
+                    <span>管理员账号</span>
+                    <input type="text" id="login-username" name="username" autocomplete="username" required placeholder="输入管理员 GitHub 用户名">
+                </label>
+                <label class="ed-field">
+                    <span>管理密码（GitHub Fine-grained Token）</span>
+                    <div class="ed-password-wrap">
+                        <input type="password" id="login-password" name="password" autocomplete="current-password" required placeholder="输入具备本仓库写权限的 Token">
+                        <button type="button" class="ed-password-toggle" id="login-password-toggle" aria-label="显示或隐藏密码" title="显示或隐藏密码">显示</button>
+                    </div>
+                </label>
+                <label class="ed-checkbox-field ed-auth-remember">
+                    <input type="checkbox" id="login-remember" checked>
+                    <span>在当前标签页保持登录（关闭标签页自动清除）</span>
+                </label>
+                <p class="ed-form-error" id="remote-login-error" hidden></p>
+                <div class="ed-auth-actions">
+                    <button type="submit" class="ed-primary-btn ed-auth-submit" id="login-submit-btn">登录写作台</button>
+                    <a class="ed-secondary-btn ed-auth-back" id="login-back-link" href="../index.html">返回博客</a>
+                </div>
+            </form>
+            <details class="ed-auth-guide">
+                <summary>如何获取管理密码？（仅需 30 秒，无需注册第三方平台）</summary>
+                <ol>
+                    <li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub Fine-grained Token 页面 ↗</a></li>
+                    <li><strong>Repository access</strong> 选择 <code>Only select repositories</code> → 勾选本博客仓库</li>
+                    <li><strong>Repository permissions</strong> 仅将 <code>Contents</code> 设为 <code>Read and write</code>，生成后复制填入上方密码框（浏览器密码管理器可直接记住，后续一键自动填充）</li>
+                </ol>
+            </details>
+        </div>
+    </section>
 
     <div class="ed-toast-stack" id="toast-stack" aria-live="polite"></div>
 
