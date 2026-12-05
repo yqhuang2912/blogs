@@ -647,20 +647,23 @@ function renderActiveFilters({ posts, categoryFilter, tagFilter, searchQuery, re
     summary.className = 'active-filters-summary';
     summary.textContent = `共 ${resultCount} 篇`;
 
-    const clearBtn = document.createElement('button');
-    clearBtn.type = 'button';
-    clearBtn.className = 'active-filters-clear';
-    clearBtn.textContent = '清除筛选';
-    clearBtn.addEventListener('click', async () => {
-        cancelPendingLiveSearch();
-        resetIndexQueryParams({ push: true });
-        syncAllSearchInputs('');
-        await navigateIndexState(rootPrefix, { animateList: true, scrollTop: false });
-    });
-
     bar.appendChild(chipsWrap);
     bar.appendChild(summary);
-    bar.appendChild(clearBtn);
+
+    // 仅存在 2 个及以上筛选条件时显示「清除全部」；单个条件直接点标签上的 × 即可收回
+    if (chips.length > 1) {
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'active-filters-clear';
+        clearBtn.textContent = '清除全部';
+        clearBtn.addEventListener('click', async () => {
+            cancelPendingLiveSearch();
+            resetIndexQueryParams({ push: true });
+            syncAllSearchInputs('');
+            await navigateIndexState(rootPrefix, { animateList: true, scrollTop: false });
+        });
+        bar.appendChild(clearBtn);
+    }
 }
 
 function setLoadingState(container) {
@@ -1938,7 +1941,8 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
         }
     }
 
-    const isShowingAllPosts = !activeNormalized && !getTagFilter() && !getSearchQuery();
+    const onIndexPage = Boolean(document.querySelector('[data-post-list]'));
+    const isShowingAllPosts = onIndexPage && !activeNormalized && !getTagFilter() && !getSearchQuery();
 
     // 已经渲染过则只原地更新激活态并平滑滑动指示器，避免图标闪烁
     if (nav.dataset.initialized === 'true') {
@@ -1948,7 +1952,7 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
                 ? isShowingAllPosts
                 : Boolean(activeNormalized) && cat === activeNormalized;
             link.classList.toggle('active', isActive);
-            if (isActive) {
+            if (isActive && onIndexPage) {
                 link.setAttribute('aria-current', 'page');
             } else {
                 link.removeAttribute('aria-current');
@@ -1987,7 +1991,9 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
 
         if (isActive) {
             link.classList.add('active');
-            link.setAttribute('aria-current', 'page');
+            if (onIndexPage) {
+                link.setAttribute('aria-current', 'page');
+            }
         }
 
         link.addEventListener('click', async (event) => {
@@ -2261,7 +2267,18 @@ async function initRandomPosts(rootPrefix, postsArg) {
         }
     }
 
+    const refreshBtn = document.querySelector('[data-refresh-random]');
+    const syncRefreshVisibility = (count) => {
+        if (!refreshBtn) return;
+        if (count <= 5) {
+            refreshBtn.setAttribute('hidden', '');
+        } else {
+            refreshBtn.removeAttribute('hidden');
+        }
+    };
+
     if (!posts || !posts.length) {
+        syncRefreshVisibility(0);
         container.innerHTML = '<li><span class="list-loading">暂无文章</span></li>';
         return;
     }
@@ -2272,7 +2289,7 @@ async function initRandomPosts(rootPrefix, postsArg) {
         renderRandomPostsList(container, cachedRandomPosts, rootPrefix);
     }
 
-    const refreshBtn = document.querySelector('[data-refresh-random]');
+    syncRefreshVisibility(posts.length);
     if (refreshBtn && refreshBtn.dataset.bound !== 'true') {
         refreshBtn.dataset.bound = 'true';
         refreshBtn.addEventListener('click', () => {
@@ -2427,7 +2444,7 @@ function initSidebarSearch(rootPrefix) {
                 if (onIndexPage && getSearchQuery()) {
                     await runIndexSearch('', { push: true, closeDrawer: true, scrollTop: true });
                 } else {
-                    setSearchStatus(statusEl, '请输入关键词。');
+                    setSearchStatus(statusEl, '');
                     input.focus();
                 }
                 return;
@@ -2873,6 +2890,18 @@ function initBackToTop() {
     syncVisibility();
 }
 
+function getCurrentPostMetadata() {
+    const metadataScript = document.getElementById('post-metadata');
+    if (!metadataScript) {
+        return null;
+    }
+    try {
+        return JSON.parse(metadataScript.textContent || '');
+    } catch {
+        return null;
+    }
+}
+
 let postEnhanceLoadPromise = null;
 
 function ensurePostEnhancements(rootPrefix) {
@@ -2926,8 +2955,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             loadAndCachePosts(rootPrefix, { lightweight: true }).catch(() => []),
             ensurePostEnhancements(rootPrefix),
         ]);
-        await initCategoryNav(rootPrefix, posts, initialCategory);
-        await initCategoryList(rootPrefix, posts, initialCategory);
+        const currentMeta = getCurrentPostMetadata();
+        const postPrimaryCategory = !initialCategory && Array.isArray(currentMeta?.categories)
+            ? String(currentMeta.categories[0] || '')
+            : initialCategory;
+        await initCategoryNav(rootPrefix, posts, postPrimaryCategory);
+        await initCategoryList(rootPrefix, posts, postPrimaryCategory);
         await initTagCloud(rootPrefix, posts, initialTag);
         await initRecentPosts(rootPrefix, posts);
 
@@ -2974,7 +3007,8 @@ async function initCategoryList(rootPrefix, postsArg, activeCategory = getCatego
 
     const entries = getOrderedCategoryEntries(posts);
     const activeNormalized = normalizeCategoryValue(activeCategory);
-    const isShowingAllPosts = !activeNormalized && !getTagFilter() && !getSearchQuery();
+    const onIndexPage = Boolean(document.querySelector('[data-post-list]'));
+    const isShowingAllPosts = onIndexPage && !activeNormalized && !getTagFilter() && !getSearchQuery();
 
     if (list.dataset.initialized === 'true') {
         list.querySelectorAll('a[data-category]').forEach((a) => {

@@ -526,18 +526,21 @@ function buildOrderedCategories(sortedPosts) {
     });
 }
 
-function renderCategoryNavItemsHtml(sortedPosts, rootPrefix, { markAllActive = false } = {}) {
+function renderCategoryNavItemsHtml(sortedPosts, rootPrefix, { markAllActive = false, activeCategory = '' } = {}) {
     const entries = buildOrderedCategories(sortedPosts);
     const totalCount = Array.isArray(sortedPosts) ? sortedPosts.length : 0;
     const fallbackSrc = `${rootPrefix}icons/algorithm.webp`;
+    const activeKey = String(activeCategory || '').trim().toLowerCase();
     const makeItem = (label, value, count, isAll) => {
         const href = isAll
             ? `${rootPrefix}index.html`
             : `${rootPrefix}index.html?category=${encodeURIComponent(value)}`;
         const iconFile = isAll ? CATEGORY_ICON_MAP.all : (CATEGORY_ICON_MAP[value.toLowerCase()] || CATEGORY_ICON_MAP[value] || 'algorithm.webp');
         const iconSrc = `${rootPrefix}icons/${iconFile}`;
-        const activeClass = isAll && markAllActive ? ' active' : '';
-        const ariaCurrent = isAll && markAllActive ? ' aria-current="page"' : '';
+        const isActive = isAll ? (markAllActive && !activeKey) : (Boolean(activeKey) && value.toLowerCase() === activeKey);
+        const activeClass = isActive ? ' active' : '';
+        // 仅首页当前筛选对应真实当前页 URL 时输出 aria-current="page"；文章页仅高亮所属频道
+        const ariaCurrent = (isActive && markAllActive) ? ' aria-current="page"' : '';
         const dataCat = isAll ? 'all' : escapeHtml(value.toLowerCase());
         return `<a class="cat-item${activeClass}" href="${escapeHtml(href)}" data-category="${dataCat}" title="${escapeHtml(label)}（${count} 篇）"${ariaCurrent}><img class="icon-img" src="${escapeHtml(iconSrc)}" alt="${escapeHtml(label)}" width="26" height="26" loading="eager" decoding="async" onerror="this.onerror=null;this.src='${escapeHtml(fallbackSrc)}'"><span class="label">${escapeHtml(label)}</span></a>`;
     };
@@ -753,8 +756,14 @@ async function transformHtmlDocument(html, {
 
     // 3b. 构建期预渲染顶栏分类、侧边栏最新文章/标签云与首页第 1 页列表，消除首屏闪烁
     const isIndexPage = !isPostPage && $('[data-post-list]').length > 0;
+    const postPrimaryCategory = isPostPage && Array.isArray(metadata?.categories)
+        ? String(metadata.categories[0] || '')
+        : '';
     if (Array.isArray(sortedPosts) && sortedPosts.length) {
-        const categoryNavHtml = renderCategoryNavItemsHtml(sortedPosts, rootPrefix, { markAllActive: isIndexPage });
+        const categoryNavHtml = renderCategoryNavItemsHtml(sortedPosts, rootPrefix, {
+            markAllActive: isIndexPage,
+            activeCategory: postPrimaryCategory,
+        });
         $('[data-category-nav]').each((_, node) => {
             $(node).html(categoryNavHtml);
         });

@@ -689,6 +689,7 @@
 
             return {
                 drafts,
+                publishedSlugs: manifestPosts.map((post) => String(post.slug || '')).filter(Boolean),
                 knownCategories: Array.from(knownCategories),
                 knownTags: Array.from(knownTags).sort((a, b) => a.localeCompare(b, 'zh-Hans')),
             };

@@ -81,13 +81,27 @@ body.editor-app [hidden] {
 
 .ed-save-state.is-dirty {
     color: var(--accent-orange);
+    animation: edStateSwap var(--dur-micro) var(--ease-spring);
 }
 
 .ed-save-state.is-saved {
     color: #2f9a66;
+    animation: edStateSwap var(--dur-micro) var(--ease-spring);
+}
+
+@keyframes edStateSwap {
+    from {
+        opacity: 0.35;
+        transform: translate3d(0, 2px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
 }
 
 .ed-segmented {
+    position: relative;
     display: inline-flex;
     align-items: center;
     padding: 2px;
@@ -97,7 +111,34 @@ body.editor-app [hidden] {
     gap: 2px;
 }
 
+.ed-seg-thumb {
+    position: absolute;
+    top: 2px;
+    left: 0;
+    width: 100px;
+    height: calc(100% - 4px);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    opacity: 0;
+    pointer-events: none;
+    transform-origin: left center;
+    will-change: transform;
+    z-index: 0;
+}
+
+.ed-seg-thumb.is-ready {
+    opacity: 1;
+}
+
+.ed-seg-thumb.is-animated {
+    transition: transform var(--dur-state) var(--ease-spring),
+                opacity var(--dur-micro) var(--ease-standard);
+}
+
 .ed-seg-btn {
+    position: relative;
+    z-index: 1;
     border: 0;
     background: transparent;
     color: var(--ink-muted);
@@ -109,17 +150,27 @@ body.editor-app [hidden] {
     cursor: pointer;
     transition: background-color var(--dur-micro) var(--ease-standard),
                 color var(--dur-micro) var(--ease-standard),
-                box-shadow var(--dur-micro) var(--ease-standard);
+                box-shadow var(--dur-micro) var(--ease-standard),
+                transform var(--dur-press) var(--ease-spring);
 }
 
 .ed-seg-btn:hover {
     color: var(--ink-primary);
 }
 
+.ed-seg-btn:active {
+    transform: scale(0.96);
+}
+
 .ed-seg-btn.is-active {
     background: var(--bg-surface);
     color: var(--ink-primary);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.ed-segmented.has-thumb .ed-seg-btn.is-active {
+    background: transparent;
+    box-shadow: none;
 }
 
 .ed-icon-btn,
@@ -194,6 +245,14 @@ body.editor-app [hidden] {
 
 .ed-primary-btn:hover:not(:disabled) {
     background: #3d821b;
+}
+
+.ed-primary-btn.is-danger {
+    background: #c93b3b;
+}
+
+.ed-primary-btn.is-danger:hover:not(:disabled) {
+    background: #b02e2e;
 }
 
 .ed-icon-btn:active,
@@ -319,7 +378,12 @@ body.editor-app [hidden] {
     font-family: inherit;
     color: var(--ink-primary);
     transition: background-color var(--dur-micro) var(--ease-standard),
-                border-color var(--dur-micro) var(--ease-standard);
+                border-color var(--dur-micro) var(--ease-standard),
+                transform var(--dur-press) var(--ease-spring);
+}
+
+.ed-draft-item:active {
+    transform: scale(0.985);
 }
 
 .ed-draft-item:hover {
@@ -394,6 +458,33 @@ body.editor-app [hidden] {
     text-align: center;
     color: var(--ink-muted);
     font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.ed-list-clear-btn {
+    border: 1px solid var(--border-surface);
+    background: var(--bg-surface-subtle);
+    color: var(--ink-primary);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color var(--dur-micro) var(--ease-standard),
+                color var(--dur-micro) var(--ease-standard),
+                transform var(--dur-press) var(--ease-spring);
+}
+
+.ed-list-clear-btn:hover {
+    border-color: var(--accent-lime);
+    color: var(--link-hover);
+}
+
+.ed-list-clear-btn:active {
+    transform: scale(0.95);
 }
 
 /* 工作区 */
@@ -686,6 +777,21 @@ body.editor-app [hidden] {
     border-bottom: 1px solid var(--border-hairline);
 }
 
+.ed-meta-fields:not([hidden]) {
+    animation: edPanelIn var(--dur-micro) var(--ease-spring) backwards;
+}
+
+@keyframes edPanelIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, -4px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
 .ed-fmt-btn {
     height: 26px;
     padding: 0 8px;
@@ -698,7 +804,17 @@ body.editor-app [hidden] {
     cursor: pointer;
     transition: background-color var(--dur-micro) var(--ease-standard),
                 border-color var(--dur-micro) var(--ease-standard),
-                color var(--dur-micro) var(--ease-standard);
+                color var(--dur-micro) var(--ease-standard),
+                transform var(--dur-press) var(--ease-spring);
+}
+
+.ed-fmt-btn:active:not(:disabled) {
+    transform: scale(0.94);
+}
+
+.ed-fmt-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
 }
 
 .ed-fmt-btn code {
@@ -764,6 +880,23 @@ body.editor-app [hidden] {
 .ed-resizer:hover,
 .ed-resizer.is-dragging {
     background: var(--accent-blue);
+}
+
+.ed-shell[data-view="split"] .ed-pane-edit {
+    flex: 0 0 var(--ed-split-ratio, 50%);
+}
+
+.ed-shell[data-view="split"] .ed-pane-edit.is-snapping {
+    transition: flex-basis var(--dur-state) var(--ease-spring);
+}
+
+.ed-shell[data-view="split"] .ed-pane-preview {
+    flex: 1 1 0%;
+}
+
+.ed-shell[data-view="edit"] .ed-pane-edit,
+.ed-shell[data-view="preview"] .ed-pane-preview {
+    flex: 1 1 100%;
 }
 
 .ed-shell[data-view="edit"] .ed-pane-preview,
@@ -876,7 +1009,7 @@ body.editor-app [hidden] {
     opacity: 0.45;
 }
 
-/* 弹窗 */
+/* 弹窗（两段式入场/退场，可随时打断） */
 .ed-modal-backdrop {
     position: fixed;
     inset: 0;
@@ -887,6 +1020,15 @@ body.editor-app [hidden] {
     align-items: center;
     justify-content: center;
     padding: 16px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-micro) var(--ease-exit);
+}
+
+.ed-modal-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity var(--dur-state) var(--ease-spring);
 }
 
 .ed-modal-backdrop[hidden] {
@@ -900,6 +1042,17 @@ body.editor-app [hidden] {
     border-radius: 12px;
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
     overflow: visible;
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.965);
+    transition: opacity var(--dur-micro) var(--ease-exit),
+                transform var(--dur-micro) var(--ease-exit);
+}
+
+.ed-modal-backdrop.is-open .ed-modal {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition: opacity var(--dur-state) var(--ease-spring),
+                transform var(--dur-state) var(--ease-spring);
 }
 
 .ed-modal-head {
@@ -982,6 +1135,13 @@ body.editor-app [hidden] {
     align-items: center;
     gap: 10px;
     animation: edToastIn var(--dur-state) var(--ease-spring);
+    transition: opacity var(--dur-micro) var(--ease-exit),
+                transform var(--dur-micro) var(--ease-exit);
+}
+
+.ed-toast.is-leaving {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
 }
 
 .ed-toast.is-error {

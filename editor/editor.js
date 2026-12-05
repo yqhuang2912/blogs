@@ -141,6 +141,12 @@
         return payload;
     }
 
+    function prefersReducedMotion() {
+        return typeof window !== 'undefined'
+            && typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+
     function showToast(message, { type = 'info', linkHref = '', linkText = '', duration = 3200 } = {}) {
         const toast = document.createElement('div');
         toast.className = `ed-toast is-${type}`;
@@ -159,10 +165,12 @@
 
         els.toastStack.appendChild(toast);
         window.setTimeout(() => {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translate3d(0, 6px, 0)';
-            toast.style.transition = 'opacity 180ms ease, transform 180ms ease';
-            window.setTimeout(() => toast.remove(), 200);
+            if (prefersReducedMotion()) {
+                toast.remove();
+                return;
+            }
+            toast.classList.add('is-leaving');
+            window.setTimeout(() => toast.remove(), 170);
         }, duration);
     }
 
@@ -172,9 +180,27 @@
         )).filter((el) => !el.hasAttribute('hidden') && el.offsetParent !== null);
     }
 
+    const modalCloseTimers = new WeakMap();
+
     function openModalWithFocusTrap(modalEl, initialFocusEl, onDismiss) {
         const previouslyFocused = document.activeElement;
+        const pendingClose = modalCloseTimers.get(modalEl);
+        if (pendingClose) {
+            window.clearTimeout(pendingClose);
+            modalCloseTimers.delete(modalEl);
+        }
+        modalEl.inert = false;
         modalEl.removeAttribute('hidden');
+        if (prefersReducedMotion()) {
+            modalEl.classList.add('is-open');
+        } else {
+            modalEl.classList.remove('is-open');
+            window.requestAnimationFrame(() => {
+                if (state.activeModal === modalEl) {
+                    modalEl.classList.add('is-open');
+                }
+            });
+        }
         state.activeModal = modalEl;
 
         const targetFocus = initialFocusEl || getModalFocusable(modalEl)[0];
@@ -216,9 +242,21 @@
 
         return function releaseTrap() {
             document.removeEventListener('keydown', onKeyDown, true);
-            modalEl.setAttribute('hidden', '');
+            modalEl.inert = true;
+            modalEl.classList.remove('is-open');
             if (state.activeModal === modalEl) {
                 state.activeModal = null;
+            }
+            if (prefersReducedMotion()) {
+                modalEl.setAttribute('hidden', '');
+            } else {
+                const timer = window.setTimeout(() => {
+                    if (state.activeModal !== modalEl && !modalEl.classList.contains('is-open')) {
+                        modalEl.setAttribute('hidden', '');
+                    }
+                    modalCloseTimers.delete(modalEl);
+                }, 170);
+                modalCloseTimers.set(modalEl, timer);
             }
             if (previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {
                 previouslyFocused.focus({ preventScroll: true });
@@ -226,12 +264,14 @@
         };
     }
 
-    function askConfirm(title, message, okLabel = '确认') {
+    function askConfirm(title, message, okLabel = '确认', { destructive = false } = {}) {
         return new Promise((resolve) => {
             els.confirmTitle.textContent = title;
             els.confirmMessage.textContent = message;
             els.confirmOkBtn.textContent = okLabel;
+            els.confirmOkBtn.classList.toggle('is-danger', Boolean(destructive));
             const cancelBtns = els.confirmModal.querySelectorAll('[data-confirm-cancel]');
+            const safeCancelBtn = els.confirmModal.querySelector('.ed-modal-foot [data-confirm-cancel]') || cancelBtns[0];
 
             let settled = false;
             let releaseTrap = () => {};
@@ -240,6 +280,7 @@
                     return;
                 }
                 settled = true;
+                els.confirmOkBtn.classList.remove('is-danger');
                 els.confirmOkBtn.removeEventListener('click', onOk);
                 cancelBtns.forEach((btn) => btn.removeEventListener('click', onCancel));
                 releaseTrap();
@@ -250,7 +291,9 @@
 
             els.confirmOkBtn.addEventListener('click', onOk);
             cancelBtns.forEach((btn) => btn.addEventListener('click', onCancel));
-            releaseTrap = openModalWithFocusTrap(els.confirmModal, els.confirmOkBtn, onCancel);
+            // 破坏性操作默认聚焦安全取消按钮，避免回车/空格误删未保存改动
+            const initialFocus = destructive ? safeCancelBtn : els.confirmOkBtn;
+            releaseTrap = openModalWithFocusTrap(els.confirmModal, initialFocus, onCancel);
         });
     }
 
@@ -423,8 +466,12 @@
 
     function syncActionButtons() {
         const busy = state.saving || state.publishing;
-        els.saveBtn.disabled = !state.activeSlug || busy;
-        els.publishBtn.disabled = !state.activeSlug || busy;
+        const hasDoc = Boolean(state.activeSlug);
+        els.saveBtn.disabled = !hasDoc || busy || !state.dirty;
+        els.publishBtn.disabled = !hasDoc || busy;
+        document.querySelectorAll('[data-fmt], #upload-image-btn').forEach((btn) => {
+            btn.disabled = !hasDoc || busy;
+        });
     }
 
     function setDirty(dirty) {
@@ -467,7 +514,16 @@
         if (!filtered.length) {
             const li = document.createElement('li');
             li.className = 'ed-list-empty';
-            li.textContent = keyword ? '没有匹配的文档' : '暂无草稿';
+            if (keyword) {
+                li.innerHTML = `<span>没有匹配的文档</span><button type="button" class="ed-list-clear-btn">清除筛选</button>`;
+                li.querySelector('.ed-list-clear-btn')?.addEventListener('click', () => {
+                    els.filterInput.value = '';
+                    renderDraftList();
+                    els.filterInput.focus();
+                });
+            } else {
+                li.textContent = '暂无草稿';
+            }
             els.draftList.appendChild(li);
             return;
         }
@@ -522,8 +578,18 @@
     async function loadDraftList() {
         const data = await apiFetch('/api/drafts');
         state.drafts = Array.isArray(data.drafts) ? data.drafts : [];
-        state.knownCategories = Array.isArray(data.categories) ? data.categories : DEFAULT_CATEGORIES.slice();
-        state.knownTags = Array.isArray(data.tags) ? data.tags : [];
+        if (Array.isArray(data.publishedSlugs)) {
+            publishedSlugCache.clear();
+            data.publishedSlugs.forEach((slug) => {
+                if (slug) publishedSlugCache.add(String(slug).toLowerCase());
+            });
+        }
+        state.knownCategories = Array.isArray(data.categories)
+            ? data.categories
+            : (Array.isArray(data.knownCategories) ? data.knownCategories : DEFAULT_CATEGORIES.slice());
+        state.knownTags = Array.isArray(data.tags)
+            ? data.tags
+            : (Array.isArray(data.knownTags) ? data.knownTags : []);
         renderDraftList();
         syncCategoryDropdownOptions();
     }
@@ -782,15 +848,22 @@
             return;
         }
         if (state.dirty && !force) {
-            const ok = await askConfirm('未保存的更改', '放弃当前改动并切换文章？', '放弃并切换');
+            const ok = await askConfirm('未保存的更改', '放弃当前改动并切换文章？', '放弃并切换', { destructive: true });
             if (!ok) {
                 return;
             }
         }
         const openSeq = ++state.openSeq;
+        const revisionBeforeFetch = state.editRevision;
         try {
             const doc = await apiFetch(`/api/draft?slug=${encodeURIComponent(slug)}`);
             if (openSeq !== state.openSeq) {
+                return;
+            }
+            // 请求返回前若用户继续编辑了当前文档（editRevision 递增），绝不静默覆盖新输入；
+            // 已确认“放弃并切换”且期间无新编辑时（editRevision 未变）则正常切换。
+            if (!force && state.editRevision !== revisionBeforeFetch) {
+                showToast('当前文档有新改动，已保留编辑内容', { type: 'info' });
                 return;
             }
             state.activeSlug = doc.slug;
@@ -964,6 +1037,9 @@
     }
 
     function insertTextAtCursor(before, after = '', placeholder = '') {
+        if (!state.activeSlug) {
+            return;
+        }
         const ta = els.textarea;
         const start = ta.selectionStart;
         const end = ta.selectionEnd;
@@ -981,6 +1057,9 @@
     }
 
     function applyFormatAction(action) {
+        if (!state.activeSlug) {
+            return;
+        }
         switch (action) {
             case 'h2':
                 insertTextAtCursor('\n## ', '\n', '二级标题');
@@ -990,6 +1069,9 @@
                 break;
             case 'bold':
                 insertTextAtCursor('**', '**', '加粗内容');
+                break;
+            case 'italic':
+                insertTextAtCursor('*', '*', '斜体内容');
                 break;
             case 'inline-code':
                 insertTextAtCursor('`', '`', 'code');
@@ -1102,14 +1184,107 @@
             .replace(/^-+|-+$/g, '');
     }
 
+    const publishedSlugCache = new Set();
+    let publishedSlugFetchPromise = null;
+
+    async function ensurePublishedSlugsLoaded() {
+        if (publishedSlugFetchPromise) {
+            return publishedSlugFetchPromise;
+        }
+        publishedSlugFetchPromise = (async () => {
+            for (const url of [`${BASE_PREFIX}posts/catalog.json`, `${BASE_PREFIX}posts/manifest.json`]) {
+                try {
+                    const res = await fetch(url);
+                    if (!res.ok) continue;
+                    const data = await res.json();
+                    for (const post of data?.posts || []) {
+                        if (post?.slug) {
+                            publishedSlugCache.add(String(post.slug).toLowerCase());
+                        }
+                    }
+                    return;
+                } catch {
+                    // 本地离线或尚无索引时静默降级
+                }
+            }
+        })();
+        return publishedSlugFetchPromise;
+    }
+
+    function generateUniqueFallbackSlug(title, dateStr) {
+        const suggested = suggestSlugClient(title);
+        const datePart = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))
+            ? String(dateStr)
+            : new Date().toISOString().slice(0, 10);
+        const base = suggested || `post-${datePart}`;
+        const existing = new Set([
+            ...(state.drafts || []).map((d) => String(d.slug || '').toLowerCase()),
+            ...publishedSlugCache,
+        ]);
+        if (!existing.has(base.toLowerCase())) {
+            return base;
+        }
+        let suffix = 2;
+        while (existing.has(`${base}-${suffix}`.toLowerCase())) {
+            suffix += 1;
+        }
+        return `${base}-${suffix}`;
+    }
+
+    function readEditorPref(key, fallback) {
+        try {
+            const val = window.localStorage.getItem(`ed_pref_${key}`);
+            return val === null ? fallback : val;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function writeEditorPref(key, value) {
+        try {
+            window.localStorage.setItem(`ed_pref_${key}`, String(value));
+        } catch {
+            // 隐私模式下忽略持久化失败
+        }
+    }
+
     function initPaneResizer() {
         let dragging = false;
         let startX = 0;
         let startLeftWidth = 0;
         let containerWidth = 0;
+        let currentRatio = 0.5;
+
+        let snapTimer = null;
+        const applyRatio = (ratio, { persist = false, animate = false } = {}) => {
+            const clamped = Math.min(0.75, Math.max(0.25, ratio));
+            currentRatio = clamped;
+            window.clearTimeout(snapTimer);
+            if (animate && !prefersReducedMotion()) {
+                els.paneEdit.classList.add('is-snapping');
+                snapTimer = window.setTimeout(() => {
+                    els.paneEdit.classList.remove('is-snapping');
+                    els.paneEdit.dispatchEvent(new CustomEvent('ed-snap-end'));
+                }, 260);
+            } else {
+                els.paneEdit.classList.remove('is-snapping');
+            }
+            els.paneEdit.parentElement.style.setProperty('--ed-split-ratio', `${(clamped * 100).toFixed(2)}%`);
+            els.resizer.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+            if (persist) {
+                writeEditorPref('splitRatio', clamped.toFixed(4));
+            }
+        };
+
+        const savedRatio = Number.parseFloat(readEditorPref('splitRatio', ''));
+        if (Number.isFinite(savedRatio) && savedRatio >= 0.25 && savedRatio <= 0.75) {
+            applyRatio(savedRatio);
+        }
 
         els.resizer.addEventListener('pointerdown', (event) => {
             dragging = true;
+            window.clearTimeout(snapTimer);
+            els.paneEdit.classList.remove('is-snapping');
             startX = event.clientX;
             startLeftWidth = els.paneEdit.getBoundingClientRect().width;
             containerWidth = els.paneEdit.parentElement.getBoundingClientRect().width;
@@ -1121,9 +1296,7 @@
             if (!dragging || !containerWidth) {
                 return;
             }
-            const ratio = Math.min(0.75, Math.max(0.25, (startLeftWidth + event.clientX - startX) / containerWidth));
-            els.paneEdit.style.flex = `0 0 ${(ratio * 100).toFixed(2)}%`;
-            els.panePreview.style.flex = `1 1 ${((1 - ratio) * 100).toFixed(2)}%`;
+            applyRatio((startLeftWidth + event.clientX - startX) / containerWidth);
         });
 
         const endDrag = () => {
@@ -1132,9 +1305,23 @@
             }
             dragging = false;
             els.resizer.classList.remove('is-dragging');
+            writeEditorPref('splitRatio', currentRatio.toFixed(4));
         };
         els.resizer.addEventListener('pointerup', endDrag);
         els.resizer.addEventListener('pointercancel', endDrag);
+        els.resizer.addEventListener('dblclick', () => applyRatio(0.5, { persist: true, animate: true }));
+        els.resizer.addEventListener('keydown', (event) => {
+            if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                applyRatio(currentRatio - 0.05, { persist: true, animate: true });
+            } else if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                applyRatio(currentRatio + 0.05, { persist: true, animate: true });
+            } else if (event.key === 'Home') {
+                event.preventDefault();
+                applyRatio(0.5, { persist: true, animate: true });
+            }
+        });
     }
 
     function measureSourceHeadings(textarea) {
@@ -1221,7 +1408,13 @@
                 if (pane.scrollTop !== expected) sync(pane);
             }, { passive: true });
         }
-        const alignFromEditor = () => sync(edit);
+        const alignFromEditor = () => {
+            if (els.paneEdit.classList.contains('is-snapping')) {
+                return;
+            }
+            sync(edit);
+        };
+        els.paneEdit.addEventListener('ed-snap-end', alignFromEditor);
         els.syncScrollCheckbox.addEventListener('change', alignFromEditor);
         const observer = new ResizeObserver(alignFromEditor);
         observer.observe(edit);
@@ -1232,19 +1425,91 @@
         initPaneResizer();
         initScrollSync();
 
+        // 根据操作系统显示正确的快捷键提示（macOS ⌘ / Windows Ctrl）
+        const isApple = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+        const modKey = isApple ? '⌘' : 'Ctrl+';
+        els.toggleSidebarBtn.title = `草稿列表 (${modKey}\\)`;
+        els.saveBtn.title = `保存草稿 (${modKey}S)`;
+        document.querySelector('[data-fmt="bold"]')?.setAttribute('title', `加粗 (${modKey}B)`);
+
+        const syncToggleLabel = els.syncScrollCheckbox?.closest('.ed-sync-toggle');
+        const sidebarEl = document.getElementById('drafts-sidebar');
+        const applySidebarCollapsed = (collapsed, { persist = false } = {}) => {
+            const isCollapsed = Boolean(collapsed);
+            els.shell.classList.toggle('is-sidebar-collapsed', isCollapsed);
+            els.toggleSidebarBtn.setAttribute('aria-expanded', String(!isCollapsed));
+            if (sidebarEl) {
+                sidebarEl.inert = isCollapsed;
+                sidebarEl.setAttribute('aria-hidden', String(isCollapsed));
+                if (isCollapsed && sidebarEl.contains(document.activeElement)) {
+                    els.toggleSidebarBtn.focus();
+                }
+            }
+            if (persist) {
+                writeEditorPref('sidebarCollapsed', isCollapsed ? '1' : '0');
+            }
+        };
+        applySidebarCollapsed(readEditorPref('sidebarCollapsed', '0') === '1');
+
+        // Segmented Control GPU 滑块（复刻 macOS 丝滑切换，与顶栏指示器共用同一条弹簧曲线）
+        const segThumb = document.createElement('span');
+        segThumb.className = 'ed-seg-thumb';
+        segThumb.setAttribute('aria-hidden', 'true');
+        els.viewSwitch.prepend(segThumb);
+
+        const updateSegThumb = ({ animate = true } = {}) => {
+            const activeBtn = els.viewSwitch.querySelector('.ed-seg-btn.is-active');
+            if (!activeBtn || activeBtn.offsetWidth <= 0) {
+                segThumb.classList.remove('is-ready');
+                els.viewSwitch.classList.remove('has-thumb');
+                return;
+            }
+            const x = activeBtn.offsetLeft;
+            const scaleX = activeBtn.offsetWidth / 100;
+            if (!animate || prefersReducedMotion()) {
+                segThumb.classList.remove('is-animated');
+            } else {
+                segThumb.classList.add('is-animated');
+            }
+            segThumb.style.transform = `translate3d(${x}px, 0, 0) scaleX(${scaleX.toFixed(4)})`;
+            segThumb.classList.add('is-ready');
+            els.viewSwitch.classList.add('has-thumb');
+        };
+
+        const applyViewMode = (mode, { persist = false, animate = true } = {}) => {
+            const safeMode = ['edit', 'split', 'preview'].includes(mode) ? mode : 'split';
+            els.shell.setAttribute('data-view', safeMode);
+            els.viewSwitch.querySelectorAll('[data-view-mode]').forEach((item) => {
+                const active = item.dataset.viewMode === safeMode;
+                item.classList.toggle('is-active', active);
+                item.setAttribute('aria-selected', String(active));
+            });
+            updateSegThumb({ animate });
+            // 单栏模式下不存在双栏同步，自动隐藏同步滚动开关
+            if (syncToggleLabel) {
+                if (safeMode === 'split') {
+                    syncToggleLabel.removeAttribute('hidden');
+                } else {
+                    syncToggleLabel.setAttribute('hidden', '');
+                }
+            }
+            if (persist) {
+                writeEditorPref('viewMode', safeMode);
+            }
+        };
+        applyViewMode(readEditorPref('viewMode', 'split'), { animate: false });
+        window.requestAnimationFrame(() => updateSegThumb({ animate: false }));
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(() => updateSegThumb({ animate: false })).observe(els.viewSwitch);
+        }
+
         els.toggleSidebarBtn.addEventListener('click', () => {
-            els.shell.classList.toggle('is-sidebar-collapsed');
+            applySidebarCollapsed(!els.shell.classList.contains('is-sidebar-collapsed'), { persist: true });
         });
 
         els.viewSwitch.querySelectorAll('[data-view-mode]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                const mode = btn.dataset.viewMode;
-                els.shell.setAttribute('data-view', mode);
-                els.viewSwitch.querySelectorAll('[data-view-mode]').forEach((item) => {
-                    const active = item === btn;
-                    item.classList.toggle('is-active', active);
-                    item.setAttribute('aria-selected', String(active));
-                });
+                applyViewMode(btn.dataset.viewMode, { persist: true, animate: true });
             });
         });
 
@@ -1284,7 +1549,10 @@
             if (event.key === 'Escape') {
                 event.preventDefault();
                 els.textarea.blur();
-                els.saveBtn.focus();
+                const fallbackTarget = !els.saveBtn.disabled
+                    ? els.saveBtn
+                    : (!els.publishBtn.disabled ? els.publishBtn : els.toggleSidebarBtn);
+                fallbackTarget?.focus();
                 return;
             }
             if (event.key === 'Tab') {
@@ -1307,6 +1575,9 @@
             } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
                 event.preventDefault();
                 applyFormatAction('bold');
+            } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'i') {
+                event.preventDefault();
+                applyFormatAction('italic');
             }
         });
 
@@ -1365,6 +1636,17 @@
         });
 
         els.filterInput.addEventListener('input', renderDraftList);
+        els.filterInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                if (els.filterInput.value) {
+                    event.preventDefault();
+                    els.filterInput.value = '';
+                    renderDraftList();
+                } else {
+                    els.filterInput.blur();
+                }
+            }
+        });
         els.saveBtn.addEventListener('click', () => saveCurrentDraft());
         els.publishBtn.addEventListener('click', () => publishCurrentDraft(false));
 
@@ -1380,17 +1662,21 @@
             }
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault();
-                saveCurrentDraft();
+                if (state.dirty) {
+                    saveCurrentDraft();
+                }
             } else if ((event.metaKey || event.ctrlKey) && event.key === '\\') {
                 event.preventDefault();
-                els.shell.classList.toggle('is-sidebar-collapsed');
+                applySidebarCollapsed(!els.shell.classList.contains('is-sidebar-collapsed'), { persist: true });
             }
         });
 
         // 新建草稿弹窗（包含焦点锁、Escape 关闭与焦点归还，并在未保存时保护当前文档）
         let slugManuallyEdited = false;
+        let newDraftSession = 0;
         let releaseNewDraftTrap = () => {};
         const closeNewDraftModal = () => {
+            newDraftSession += 1;
             newCategoryDropdown?.close();
             releaseNewDraftTrap();
             releaseNewDraftTrap = () => {};
@@ -1398,21 +1684,24 @@
 
         els.newDraftBtn.addEventListener('click', async () => {
             if (state.dirty) {
-                const ok = await askConfirm('未保存的更改', '放弃当前改动并新建草稿？', '继续新建');
+                const ok = await askConfirm('未保存的更改', '放弃当前改动并新建草稿？', '放弃并新建', { destructive: true });
                 if (!ok) {
                     return;
                 }
             }
+            newDraftSession += 1;
             slugManuallyEdited = false;
             els.newDraftForm.reset();
             newCategoryDropdown?.setValues([]);
             els.newDate.value = new Date().toISOString().slice(0, 10);
             els.newDraftError.setAttribute('hidden', '');
+            ensurePublishedSlugsLoaded();
             releaseNewDraftTrap = openModalWithFocusTrap(els.newDraftModal, els.newTitle, closeNewDraftModal);
         });
         els.newTitle.addEventListener('input', () => {
             if (!slugManuallyEdited) {
-                els.newSlug.value = suggestSlugClient(els.newTitle.value);
+                const suggested = suggestSlugClient(els.newTitle.value);
+                els.newSlug.value = suggested ? generateUniqueFallbackSlug(els.newTitle.value, els.newDate.value) : '';
             }
         });
         els.newSlug.addEventListener('input', () => {
@@ -1424,22 +1713,47 @@
         els.newDraftForm.addEventListener('submit', async (event) => {
             event.preventDefault();
             els.newDraftError.setAttribute('hidden', '');
+            // 提交瞬间锁定表单快照与会话编号，防止异步等待期间取消或改写造成错建
+            const submitSession = newDraftSession;
+            const titleVal = els.newTitle.value.trim();
+            const rawSlug = els.newSlug.value.trim();
+            const dateVal = els.newDate.value;
+            const categoriesVal = newCategoryDropdown ? newCategoryDropdown.getValues() : [];
+            const tagsVal = parseCommaList(els.newTags.value);
+            const wasManualSlug = slugManuallyEdited;
+            const revisionAtSubmit = state.editRevision;
+
+            await ensurePublishedSlugsLoaded();
+            if (submitSession !== newDraftSession) {
+                return;
+            }
+            const slugVal = (!rawSlug || !wasManualSlug)
+                ? generateUniqueFallbackSlug(rawSlug || titleVal, dateVal)
+                : rawSlug;
             try {
                 const res = await apiFetch('/api/drafts', {
                     method: 'POST',
                     body: JSON.stringify({
-                        title: els.newTitle.value.trim(),
-                        slug: els.newSlug.value.trim(),
-                        createdAt: els.newDate.value,
-                        categories: newCategoryDropdown ? newCategoryDropdown.getValues() : [],
-                        tags: parseCommaList(els.newTags.value),
+                        title: titleVal,
+                        slug: slugVal,
+                        createdAt: dateVal,
+                        categories: categoriesVal,
+                        tags: tagsVal,
                     }),
                 });
+                if (submitSession !== newDraftSession) {
+                    return;
+                }
                 closeNewDraftModal();
                 await loadDraftList();
-                await openDraft(res.slug, { force: true });
+                if (state.editRevision === revisionAtSubmit) {
+                    await openDraft(res.slug, { force: true });
+                }
                 showToast(`已创建草稿 drafts/${res.slug}.md`, { type: 'success' });
             } catch (error) {
+                if (submitSession !== newDraftSession) {
+                    return;
+                }
                 els.newDraftError.textContent = error.message;
                 els.newDraftError.removeAttribute('hidden');
             }
@@ -1572,7 +1886,7 @@
 
         els.logoutBtn?.addEventListener('click', async () => {
             if (state.dirty) {
-                const ok = await askConfirm('未保存的更改', '放弃当前改动并退出登录？', '放弃并退出');
+                const ok = await askConfirm('未保存的更改', '放弃当前改动并退出登录？', '放弃并退出', { destructive: true });
                 if (!ok) {
                     return;
                 }
@@ -1585,6 +1899,7 @@
 
     async function bootstrap() {
         bindEvents();
+        syncActionButtons();
         if (IS_REMOTE && REMOTE_ADAPTER) {
             bindRemoteAuthEvents();
             const restored = await REMOTE_ADAPTER.restoreSession();

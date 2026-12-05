@@ -563,6 +563,24 @@ function initContentOverview() {
         sectionOffsets = entries.map((entry) => entry.element.getBoundingClientRect().top + scrollY);
     };
 
+    const repositionTocIndicator = () => {
+        if (!tocIndicator || !desktopTocList) {
+            return;
+        }
+        const tocWrap = tocIndicator.parentElement;
+        const activeDesktopLink = desktopTocList.querySelector('a.is-active');
+        if (activeDesktopLink && activeDesktopLink.offsetHeight > 0) {
+            const top = activeDesktopLink.offsetTop;
+            const scaleY = Math.max(16, activeDesktopLink.offsetHeight) / 20;
+            tocIndicator.style.transform = `translate3d(0, ${top}px, 0) scaleY(${scaleY.toFixed(4)})`;
+            tocIndicator.classList.add('is-visible');
+            tocWrap?.classList.add('has-toc-indicator');
+        } else {
+            tocIndicator.classList.remove('is-visible');
+            tocWrap?.classList.remove('has-toc-indicator');
+        }
+    };
+
     const setActiveTocId = (activeId) => {
         if (activeId === lastActiveTocId) {
             return;
@@ -580,17 +598,7 @@ function initContentOverview() {
             }
         });
 
-        if (tocIndicator && desktopTocList) {
-            const activeDesktopLink = desktopTocList.querySelector('a.is-active');
-            if (activeDesktopLink) {
-                const top = activeDesktopLink.offsetTop + 3;
-                const scaleY = Math.max(14, activeDesktopLink.offsetHeight - 6) / 20;
-                tocIndicator.style.transform = `translate3d(0, ${top}px, 0) scaleY(${scaleY.toFixed(4)})`;
-                tocIndicator.classList.add('is-visible');
-            } else {
-                tocIndicator.classList.remove('is-visible');
-            }
-        }
+        repositionTocIndicator();
     };
 
     if (tocSection && desktopTocList) {
@@ -651,12 +659,17 @@ function initContentOverview() {
         const contentObserver = new ResizeObserver(() => {
             measureSectionOffsets();
             syncActiveSection();
+            repositionTocIndicator();
         });
         contentObserver.observe(contentRoot);
+        if (desktopTocList) {
+            contentObserver.observe(desktopTocList);
+        }
     }
     window.addEventListener('resize', () => {
         measureSectionOffsets();
         syncActiveSection();
+        repositionTocIndicator();
     }, { passive: true });
     window.addEventListener('scroll', activeTocSyncHandler, { passive: true });
     window.requestAnimationFrame(() => {
@@ -713,7 +726,7 @@ function initHeadingAnchors() {
         btn.className = 'heading-copy-btn';
         btn.setAttribute('aria-label', '复制本节链接');
         btn.title = '复制本节链接';
-        btn.innerHTML = `<span class="heading-hash" aria-hidden="true">#</span><span class="heading-copy-feedback"></span>`;
+        btn.innerHTML = `<span class="heading-hash" aria-hidden="true">#</span><span class="heading-copy-feedback" role="status" aria-live="polite"></span>`;
 
         btn.addEventListener('click', async () => {
             const url = new URL(window.location.href);
@@ -726,15 +739,21 @@ function initHeadingAnchors() {
             try {
                 await writeClipboard(url.toString());
                 window.history.replaceState({}, '', `#${encodeURIComponent(targetId)}`);
+                btn.classList.remove('copy-error');
                 btn.classList.add('copied');
                 if (labelEl) {
                     labelEl.textContent = '已复制';
                 }
             } catch (error) {
                 console.error('复制章节链接失败', error);
+                btn.classList.remove('copied');
+                btn.classList.add('copy-error');
+                if (labelEl) {
+                    labelEl.textContent = '复制失败';
+                }
             }
             const timer = window.setTimeout(() => {
-                btn.classList.remove('copied');
+                btn.classList.remove('copied', 'copy-error');
                 if (labelEl) {
                     labelEl.textContent = '';
                 }
@@ -935,23 +954,39 @@ function initImageLightbox() {
         lightbox.setAttribute('aria-label', '图片放大查看');
         lightbox.setAttribute('hidden', '');
         lightbox.innerHTML = `
+            <span class="image-lightbox-counter" data-lightbox-counter aria-live="polite" hidden></span>
             <button type="button" class="image-lightbox-close" data-lightbox-close aria-label="关闭大图">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
                     <path d="M18 6 6 18M6 6l12 12"></path>
                 </svg>
             </button>
+            <button type="button" class="image-lightbox-nav image-lightbox-prev" data-lightbox-prev aria-label="上一张图片" hidden>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6"></path>
+                </svg>
+            </button>
             <div class="image-lightbox-stage">
                 <img class="image-lightbox-img" data-lightbox-img alt="">
             </div>
+            <button type="button" class="image-lightbox-nav image-lightbox-next" data-lightbox-next aria-label="下一张图片" hidden>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6"></path>
+                </svg>
+            </button>
             <p class="image-lightbox-caption" data-lightbox-caption hidden></p>
         `;
         document.body.appendChild(lightbox);
     }
 
     const closeBtn = lightbox.querySelector('[data-lightbox-close]');
+    const prevBtn = lightbox.querySelector('[data-lightbox-prev]');
+    const nextBtn = lightbox.querySelector('[data-lightbox-next]');
+    const counterEl = lightbox.querySelector('[data-lightbox-counter]');
     const previewImg = lightbox.querySelector('[data-lightbox-img]');
     const captionEl = lightbox.querySelector('[data-lightbox-caption]');
 
+    const galleryEntries = [];
+    let currentIndex = -1;
     let isOpen = false;
     let openGeneration = 0;
     let sourceImg = null;
@@ -959,6 +994,8 @@ function initImageLightbox() {
     let previouslyFocused = null;
     let closeTimer = null;
     let openRaf = null;
+    let switchRaf = null;
+    let switchGeneration = 0;
 
     const measureUntransformedRect = (targetImg) => {
         if (!targetImg) {
@@ -996,6 +1033,8 @@ function initImageLightbox() {
         lightbox.classList.remove('is-dragging');
         lightbox.style.removeProperty('background');
         lightbox.style.removeProperty('opacity');
+        previewImg.classList.remove('is-switching');
+        previewImg.style.removeProperty('opacity');
         previewImg.style.removeProperty('transform');
         previewImg.style.removeProperty('transition');
         releaseBodyScrollLock('image-lightbox');
@@ -1007,10 +1046,15 @@ function initImageLightbox() {
         }
         isOpen = false;
         openGeneration += 1;
+        switchGeneration += 1;
         window.clearTimeout(closeTimer);
         if (openRaf) {
             window.cancelAnimationFrame(openRaf);
             openRaf = null;
+        }
+        if (switchRaf) {
+            window.cancelAnimationFrame(switchRaf);
+            switchRaf = null;
         }
 
         lightbox.classList.remove('is-dragging');
@@ -1078,6 +1122,81 @@ function initImageLightbox() {
         });
     };
 
+    const syncGalleryControls = () => {
+        const hasMultiple = galleryEntries.length > 1;
+        if (!hasMultiple || currentIndex < 0) {
+            prevBtn?.setAttribute('hidden', '');
+            nextBtn?.setAttribute('hidden', '');
+            counterEl?.setAttribute('hidden', '');
+            return;
+        }
+        prevBtn?.removeAttribute('hidden');
+        nextBtn?.removeAttribute('hidden');
+        if (counterEl) {
+            counterEl.textContent = `${currentIndex + 1} / ${galleryEntries.length}`;
+            counterEl.removeAttribute('hidden');
+        }
+        if (prevBtn) prevBtn.disabled = currentIndex === 0;
+        if (nextBtn) nextBtn.disabled = currentIndex === galleryEntries.length - 1;
+        // 若当前聚焦按钮刚被禁用，平滑将焦点移至另一侧可用按钮或关闭按钮，防止焦点掉出弹窗
+        if (document.activeElement === prevBtn && prevBtn?.disabled) {
+            (!nextBtn?.disabled ? nextBtn : closeBtn)?.focus();
+        } else if (document.activeElement === nextBtn && nextBtn?.disabled) {
+            (!prevBtn?.disabled ? prevBtn : closeBtn)?.focus();
+        }
+    };
+
+    const showGalleryIndex = (nextIndex, direction = 0) => {
+        if (!isOpen || nextIndex < 0 || nextIndex >= galleryEntries.length || nextIndex === currentIndex) {
+            return;
+        }
+        currentIndex = nextIndex;
+        const entry = galleryEntries[currentIndex];
+        sourceImg = entry.img;
+        // 保留 activeTriggerBtn 为初始打开按钮，避免关闭时焦点跳出当前可视区域
+        switchGeneration += 1;
+        const mySwitchGen = switchGeneration;
+        if (switchRaf) {
+            window.cancelAnimationFrame(switchRaf);
+            switchRaf = null;
+        }
+        const targetSrc = entry.img.currentSrc || entry.img.src;
+        if (!prefersReducedMotion() && direction !== 0) {
+            previewImg.classList.remove('is-switching');
+            previewImg.style.transition = 'none';
+            previewImg.style.opacity = '0.25';
+            previewImg.style.transform = `translate3d(${direction > 0 ? 22 : -22}px, 0, 0) scale(0.985)`;
+            previewImg.src = targetSrc;
+            previewImg.alt = entry.img.alt || '';
+            void previewImg.offsetWidth;
+            switchRaf = window.requestAnimationFrame(() => {
+                switchRaf = null;
+                if (!isOpen || mySwitchGen !== switchGeneration) {
+                    return;
+                }
+                previewImg.style.removeProperty('transition');
+                previewImg.classList.add('is-switching');
+                previewImg.style.opacity = '1';
+                previewImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+            });
+        } else {
+            previewImg.classList.remove('is-switching');
+            previewImg.style.removeProperty('transition');
+            previewImg.style.removeProperty('opacity');
+            previewImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+            previewImg.src = targetSrc;
+            previewImg.alt = entry.img.alt || '';
+        }
+        if (entry.captionText) {
+            captionEl.textContent = entry.captionText;
+            captionEl.removeAttribute('hidden');
+        } else {
+            captionEl.textContent = '';
+            captionEl.setAttribute('hidden', '');
+        }
+        syncGalleryControls();
+    };
+
     const open = (img, captionText, triggerBtn = null) => {
         if (!img || !img.src) {
             return;
@@ -1091,6 +1210,7 @@ function initImageLightbox() {
         previouslyFocused = document.activeElement;
         activeTriggerBtn = triggerBtn || null;
         sourceImg = img;
+        currentIndex = galleryEntries.findIndex((entry) => entry.img === img);
         isOpen = true;
         openGeneration += 1;
         const generation = openGeneration;
@@ -1100,6 +1220,7 @@ function initImageLightbox() {
             previewImg.src = targetSrc;
         }
         previewImg.alt = img.alt || '';
+        previewImg.style.removeProperty('opacity');
         if (captionText) {
             captionEl.textContent = captionText;
             captionEl.removeAttribute('hidden');
@@ -1107,6 +1228,7 @@ function initImageLightbox() {
             captionEl.textContent = '';
             captionEl.setAttribute('hidden', '');
         }
+        syncGalleryControls();
 
         lightbox.classList.remove('is-dragging');
         lightbox.style.removeProperty('opacity');
@@ -1126,20 +1248,25 @@ function initImageLightbox() {
         }
     };
 
-    // 1:1 跟手垂直滑动关闭（允许双指捏合缩放；取消手势仅回弹不误关闭；减少动态效果下保留滑动关闭但禁用缩放/淡出）
+    // 1:1 跟手滑动：纵向滑关闭，横向滑切换上下张（双指捏合后忽略剩余触点直至全部抬起，避免误切图）
+    let startX = 0;
     let startY = 0;
     let startTime = 0;
-    let dragging = false;
+    let dragAxis = '';
+    let multiTouchActive = false;
+    let deltaX = 0;
     let deltaY = 0;
 
     const cancelDrag = () => {
-        if (!dragging) {
+        if (!dragAxis) {
             return;
         }
-        dragging = false;
+        dragAxis = '';
+        deltaX = 0;
         deltaY = 0;
         lightbox.classList.remove('is-dragging');
         lightbox.style.removeProperty('opacity');
+        previewImg.style.removeProperty('transition');
         previewImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
     };
 
@@ -1147,13 +1274,19 @@ function initImageLightbox() {
         if (!isOpen) {
             return;
         }
-        if (event.touches.length !== 1) {
+        if (event.touches.length > 1) {
+            multiTouchActive = true;
             cancelDrag();
             return;
         }
+        if (multiTouchActive) {
+            return;
+        }
+        startX = event.touches[0].clientX;
         startY = event.touches[0].clientY;
         startTime = performance.now();
-        dragging = false;
+        dragAxis = '';
+        deltaX = 0;
         deltaY = 0;
     }, { passive: true });
 
@@ -1161,22 +1294,34 @@ function initImageLightbox() {
         if (!isOpen) {
             return;
         }
-        if (event.touches.length !== 1) {
+        if (event.touches.length > 1) {
+            multiTouchActive = true;
             cancelDrag();
             return;
         }
+        if (multiTouchActive || event.touches.length !== 1) {
+            return;
+        }
+        const dx = event.touches[0].clientX - startX;
         const dy = event.touches[0].clientY - startY;
-        if (!dragging && Math.abs(dy) > 10) {
-            dragging = true;
+        if (!dragAxis && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+            dragAxis = (galleryEntries.length > 1 && Math.abs(dx) > Math.abs(dy)) ? 'x' : 'y';
             if (!prefersReducedMotion()) {
                 lightbox.classList.add('is-dragging');
             }
         }
-        if (!dragging) {
+        if (!dragAxis) {
             return;
         }
+        deltaX = dx;
         deltaY = dy;
         if (prefersReducedMotion()) {
+            return;
+        }
+        if (dragAxis === 'x') {
+            const atEdge = (dx > 0 && currentIndex <= 0) || (dx < 0 && currentIndex >= galleryEntries.length - 1);
+            const dampedX = atEdge ? dx * 0.28 : dx * 0.65;
+            previewImg.style.transform = `translate3d(${dampedX.toFixed(1)}px, 0, 0) scale(1)`;
             return;
         }
         const ratio = Math.min(1, Math.abs(dy) / 260);
@@ -1185,27 +1330,60 @@ function initImageLightbox() {
         lightbox.style.opacity = String(Math.max(0.2, 1 - ratio * 0.78));
     }, { passive: true });
 
-    const finishDrag = () => {
-        if (!dragging) {
+    const finishDrag = (event) => {
+        if (multiTouchActive) {
+            if (!event || !event.touches || event.touches.length === 0) {
+                multiTouchActive = false;
+            }
+            cancelDrag();
             return;
         }
-        dragging = false;
-        const elapsed = Math.max(1, performance.now() - startTime);
-        const velocity = Math.abs(deltaY) / elapsed;
-        lightbox.classList.remove('is-dragging');
-        if (Math.abs(deltaY) > 95 || velocity > 0.55) {
-            close();
-        } else {
-            lightbox.style.removeProperty('opacity');
-            previewImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        if (!dragAxis) {
+            return;
         }
+        const axis = dragAxis;
+        dragAxis = '';
+        const elapsed = Math.max(1, performance.now() - startTime);
+        lightbox.classList.remove('is-dragging');
+        if (axis === 'x') {
+            const velocityX = Math.abs(deltaX) / elapsed;
+            if ((deltaX < -65 || (deltaX < -24 && velocityX > 0.45)) && currentIndex < galleryEntries.length - 1) {
+                showGalleryIndex(currentIndex + 1, 1);
+            } else if ((deltaX > 65 || (deltaX > 24 && velocityX > 0.45)) && currentIndex > 0) {
+                showGalleryIndex(currentIndex - 1, -1);
+            } else {
+                previewImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+            }
+        } else {
+            const velocityY = Math.abs(deltaY) / elapsed;
+            if (Math.abs(deltaY) > 95 || velocityY > 0.55) {
+                close();
+            } else {
+                lightbox.style.removeProperty('opacity');
+                previewImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+            }
+        }
+        deltaX = 0;
         deltaY = 0;
     };
 
     lightbox.addEventListener('touchend', finishDrag, { passive: true });
-    lightbox.addEventListener('touchcancel', cancelDrag, { passive: true });
+    lightbox.addEventListener('touchcancel', (event) => {
+        if (!event.touches || event.touches.length === 0) {
+            multiTouchActive = false;
+        }
+        cancelDrag();
+    }, { passive: true });
 
     closeBtn?.addEventListener('click', close);
+    prevBtn?.addEventListener('click', (event) => {
+        event.stopPropagation();
+        showGalleryIndex(currentIndex - 1, -1);
+    });
+    nextBtn?.addEventListener('click', (event) => {
+        event.stopPropagation();
+        showGalleryIndex(currentIndex + 1, 1);
+    });
     lightbox.addEventListener('click', (event) => {
         if (event.target === lightbox) {
             close();
@@ -1218,9 +1396,25 @@ function initImageLightbox() {
         if (event.key === 'Escape') {
             event.preventDefault();
             close();
-        } else if (event.key === 'Tab') {
+        } else if (event.key === 'ArrowLeft') {
             event.preventDefault();
-            closeBtn?.focus();
+            showGalleryIndex(currentIndex - 1, -1);
+        } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            showGalleryIndex(currentIndex + 1, 1);
+        } else if (event.key === 'Tab') {
+            const focusables = [closeBtn, prevBtn, nextBtn].filter(
+                (el) => el && !el.hasAttribute('hidden') && !el.disabled,
+            );
+            if (!focusables.length) {
+                return;
+            }
+            event.preventDefault();
+            const idx = focusables.indexOf(document.activeElement);
+            const nextIdx = event.shiftKey
+                ? (idx <= 0 ? focusables.length - 1 : idx - 1)
+                : (idx === -1 || idx >= focusables.length - 1 ? 0 : idx + 1);
+            focusables[nextIdx]?.focus();
         }
     });
 
@@ -1260,8 +1454,13 @@ function initImageLightbox() {
             </svg>
         `;
         zoomBtn.addEventListener('click', () => open(img, captionText, zoomBtn));
+        if (!img.closest('a')) {
+            img.classList.add('is-zoomable');
+            img.addEventListener('click', () => open(img, captionText, zoomBtn));
+        }
         img.addEventListener('dblclick', () => open(img, captionText, zoomBtn));
         hostEl.appendChild(zoomBtn);
+        galleryEntries.push({ img, captionText, zoomBtn });
     });
 }
 

@@ -557,6 +557,7 @@ function createEditorServer(options = {}) {
 
                 sendJson(res, 200, {
                     drafts,
+                    publishedSlugs: manifestPosts.map((post) => String(post.slug || '')).filter(Boolean),
                     categories: orderedCategories,
                     tags: Array.from(tagSet).sort((a, b) => a.localeCompare(b, 'zh-Hans')),
                 });
