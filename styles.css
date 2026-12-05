@@ -6,7 +6,7 @@
 }
 
 :root {
-    --layout-max-width: 960px;
+    --layout-max-width: 1280px;
     --layout-h-padding: 10px;
     --article-font-family: Georgia, "Times New Roman", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
     --article-font-size: 14px;
@@ -2882,6 +2882,7 @@ h1.post-title {
 .sidebar {
     width: 33.333%;
     flex: 0 0 33.333%;
+    max-width: 320px;
     flex-shrink: 0;
     font-family: var(--article-font-family);
     font-size: var(--article-font-size);
@@ -2891,6 +2892,7 @@ h1.post-title {
 .sidebar.single-sidebar {
     width: 30.5%;
     flex: 0 0 30.5%;
+    max-width: 300px;
     align-self: flex-start;
     position: sticky;
     top: 12px;
@@ -3798,6 +3800,28 @@ code {
 
 .mobile-drawer .recent-posts a:hover {
     color: var(--accent-lime);
+}
+
+/* 窄屏与常规笔记本窗口（<= 1280px）去掉最外层深灰留白底框，铺满可用宽度 */
+@media (max-width: 1280px) {
+    body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg-frame);
+    }
+
+    .page-container {
+        max-width: none;
+        margin: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .top-bar-container,
+    .header-container,
+    .main-content {
+        max-width: none;
+    }
 }
 
 /* 响应式设置 */

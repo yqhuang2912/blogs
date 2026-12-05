@@ -41,8 +41,9 @@ test('article typography uses the Scientific Spaces font scale consistently', ()
     assert.match(styles, /figcaption\s*\{[\s\S]*font-size:\s*var\(--article-aux-font-size\)/s);
 });
 
-test('desktop layout keeps a 960px frame and a wider article reading column', () => {
-    assert.match(styles, /--layout-max-width:\s*960px/);
+test('desktop layout keeps a bounded wide frame and removes outer grey gutters on narrow screens', () => {
+    assert.match(styles, /--layout-max-width:\s*1280px/);
+    assert.match(styles, /@media \(max-width:\s*1280px\)[\s\S]*\.page-container\s*\{[\s\S]*max-width:\s*none/s);
     assert.match(styles, /\.sidebar\s*\{[\s\S]*flex:\s*0 0 33\.333%/s);
     assert.match(styles, /\.sidebar\.single-sidebar\s*\{[\s\S]*flex:\s*0 0 30\.5%/s);
     assert.match(styles, /@media \(max-width:\s*768px\)[\s\S]*\.main-content\s*\{[\s\S]*flex-direction:\s*column/s);
