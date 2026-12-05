@@ -1044,7 +1044,7 @@ mjx-container[display="true"] {
 /* 文章头部组件 - 可复用 */
 .post-header {
     container: post-header / inline-size;
-    --post-action-size: 24px;
+    --post-action-size: 22px;
     --post-title-size: 17px;
     --post-meta-line: max(22px, calc(1.55 * var(--article-aux-font-size)));
     display: grid;
@@ -1174,7 +1174,7 @@ h1.post-title {
 /* 窄屏：首行日期徽章与标题自然并排；次行分类标签通栏左对齐，编辑/下载按钮稳居右下角 */
 @media (max-width: 600px) {
     .post-header {
-        --post-action-size: 28px;
+        --post-action-size: 24px;
         --post-title-size: 15.5px;
         grid-template-columns: 36px minmax(0, 1fr) auto;
         column-gap: 10px;
@@ -1225,7 +1225,7 @@ h1.post-title {
         grid-area: 2 / 3 / 3 / 4;
         align-self: end;
         justify-self: end;
-        gap: 4px;
+        gap: 0;
     }
 }
 
@@ -2299,7 +2299,7 @@ h1.post-title {
     align-self: center;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 0;
     margin-left: auto;
 }
 
