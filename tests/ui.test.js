@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const cheerio = require('cheerio');
 
 const ROOT = path.resolve(__dirname, '..');
-const script = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+const script = `${fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8')}\n${fs.readFileSync(path.join(ROOT, 'post-enhance.js'), 'utf8')}`;
 const styles = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const postHeaderTemplate = fs.readFileSync(path.join(ROOT, 'partials', 'components', 'post-header.html'), 'utf8');
 
@@ -187,7 +187,7 @@ test('build-site prerenders full post safely, preserving body, entities, externa
 </div>
 <div class="post-content single-post-content">
 <p>核心推导正文保留完整。</p>
-<img src="../icons/logo.png" alt="x > y" width="50%">
+<img src="../icons/logo.webp" alt="x > y" width="50%">
 </div>
 <div data-component="post-navigation"></div>
 </article>
@@ -235,6 +235,44 @@ test('build-site prerenders full post safely, preserving body, entities, externa
     pngHeader.writeUInt32BE(640, 16);
     pngHeader.writeUInt32BE(480, 20);
     assert.deepEqual(buildHelpers.parseImageDimensions(pngHeader), { width: 640, height: 480 });
+
+    const webpVp8x = Buffer.alloc(30);
+    webpVp8x.write('RIFF', 0, 'ascii');
+    webpVp8x.write('WEBP', 8, 'ascii');
+    webpVp8x.write('VP8X', 12, 'ascii');
+    webpVp8x.writeUIntLE(439, 24, 3);
+    webpVp8x.writeUIntLE(108, 27, 3);
+    assert.deepEqual(buildHelpers.parseImageDimensions(webpVp8x), { width: 440, height: 109 });
+
+    // 无公式文章页自动裁剪 MathJax，且首屏 Logo 保持 eager + fetchpriority="high"
+    const noMathHtml = `<!DOCTYPE html><html lang="zh-CN"><head>
+<title>No Math | 慢变量</title>
+<script>MathJax = { tex: {} };</script>
+<script id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" async></script>
+</head><body>
+<header class="main-header"><img class="logo-img" src="../icons/logo.webp" alt="慢变量"></header>
+<article class="post"><div class="post-content single-post-content"><p>纯文字无公式文章。</p></div></article>
+<script src="../script.js"></script>
+</body></html>`;
+    const noMathOut = await buildHelpers.transformHtmlDocument(noMathHtml, {
+        fileDir: path.join(ROOT, 'posts'),
+        rootPrefix: '../',
+        isPostPage: true,
+        outputDir: ROOT,
+        partialsDir: path.join(ROOT, 'partials'),
+        postHeaderTemplate: postHeader,
+        postNavTemplate: postNav,
+        sortedPosts,
+        postById: new Map(),
+        scriptHash: 'abc123',
+        postScriptHash: 'pst789',
+        styleHash: 'def456',
+        dimCache: new Map(),
+    });
+    assert.doesNotMatch(noMathOut, /MathJax-script/);
+    assert.doesNotMatch(noMathOut, /MathJax\s*=/);
+    assert.match(noMathOut, /post-enhance\.js\?v=pst789/);
+    assert.match(noMathOut, /logo-img[^>]*loading="eager"[^>]*fetchpriority="high"/);
 
     const rssPosts = [
         { id: '3', title: 'Next External\u000BTitle', link: 'https://example.org/next', createdAt: '2026-08-03' },

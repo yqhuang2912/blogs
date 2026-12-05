@@ -119,7 +119,7 @@
                 </ul>
                 <p>从分布图1上看，这就是“一个主要峰 + 一个很远但很小的次峰”：大部分概率质量集中在$0$附近，远端$M$附近只有一小撮样本。直觉上，一个“合理的预测”应该更忠于主峰，至少不应该被那1%的尾部样本显著改变。</p>
                 <figure>
-                  <img src="../assets/11403/m1-n01-distribution.png" alt="混合分布示意图" ,="" width="500">
+                  <img src="../assets/11403/m1-n01-distribution.webp" alt="混合分布示意图" width="500">
                   <figcaption>图1 混合分布示意图</figcaption>
                 </figure>
                 
@@ -164,7 +164,7 @@
                 这代表两个完全合理的模式：一半样本的真值是$-1$；另一半样本的真值是$+1$。</p>
                 <p>从分布图2上看，这个条件分布的概率质量完全集中在$-1$和$+1$两个点上，中间的$0$处概率为$0$——也就是说，真实数据里从来没有出现过$x=0$。</p>
                 <figure>
-                  <img src="../assets/11403/two-point-distribution.png" alt="两点分布示意图" ,="" width="500">
+                  <img src="../assets/11403/two-point-distribution.webp" alt="两点分布示意图" width="500">
                   <figcaption>图2 两点分布示意图</figcaption>
                 </figure>
                 
@@ -177,7 +177,7 @@
                 <strong>$0$从来没有在真实分布中出现过，它只是把$-1$和$+1$平均出来的结果</strong>。</p>
                 <p>如果我们再从优化/风险曲线的角度看，会更清楚：把$\hat{x}$当作一个可调参数，画出期望损失随$\hat{x}$的变化：</p>
                 <figure>
-                  <img src="../assets/11403/mse-two-peak-risk.png" alt="MSE在两点分布下的风险曲线" ,="" width="500">
+                  <img src="../assets/11403/mse-two-peak-risk.webp" alt="MSE在两点分布下的风险曲线" width="500">
                   <figcaption>图3 MSE在两点分布下的风险曲线</figcaption>
                 </figure>
                 

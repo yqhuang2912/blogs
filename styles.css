@@ -45,7 +45,6 @@
     --border-hairline: #e5e5e5;
     --border-heading: #ddd;
     --shadow-card: 0 1px 6px rgba(0, 0, 0, 0.16);
-    --shadow-sidebar: 0 1px 5px rgba(0, 0, 0, 0.12);
 
     --ink-primary: #222;
     --ink-body: rgba(0, 0, 0, 0.78);
@@ -143,7 +142,6 @@
     --popover-bg: rgba(255, 255, 255, 0.94);
     --popover-border: rgba(15, 23, 42, 0.12);
     --popover-shadow: 0 12px 34px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
-    --eq-ref-bg: rgba(65, 131, 196, 0.08);
     --eq-ref-hover-bg: rgba(65, 131, 196, 0.10);
     --search-hit-bg: rgba(250, 204, 21, 0.34);
     --search-hit-ink: inherit;
@@ -165,7 +163,6 @@
         --border-hairline: #2d333d;
         --border-heading: #333a45;
         --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32);
-        --shadow-sidebar: 0 1px 6px rgba(0, 0, 0, 0.28);
 
         --ink-primary: #e6ebf2;
         --ink-body: #cdd4de;
@@ -264,7 +261,6 @@
         --popover-bg: rgba(29, 33, 41, 0.94);
         --popover-border: rgba(255, 255, 255, 0.13);
         --popover-shadow: 0 14px 38px rgba(0, 0, 0, 0.56), 0 2px 10px rgba(0, 0, 0, 0.32);
-        --eq-ref-bg: rgba(126, 184, 247, 0.12);
         --eq-ref-hover-bg: rgba(126, 184, 247, 0.16);
         --search-hit-bg: rgba(250, 204, 21, 0.24);
         --search-hit-ink: #fef08a;
@@ -886,13 +882,6 @@ mjx-container[display="true"] {
     transform: scale(0.96);
 }
 
-.post-list-placeholder {
-    padding: 28px 16px;
-    text-align: center;
-    color: var(--ink-muted);
-    font-size: 14px;
-}
-
 /* 文章列表平滑更新（仅动 opacity & transform） */
 .post-list {
     transition: opacity var(--dur-micro) var(--ease-standard);
@@ -1046,7 +1035,6 @@ mjx-container[display="true"] {
     container: post-header / inline-size;
     --post-action-size: 22px;
     --post-title-size: 17px;
-    --post-meta-line: max(18px, calc(1.35 * var(--article-aux-font-size)));
     display: grid;
     grid-template-columns: 38px minmax(0, 1fr) auto;
     column-gap: 11px;
@@ -1432,41 +1420,6 @@ h1.post-title {
 .heading-copy-btn.copied {
     color: #2f9a66;
     background: rgba(47, 154, 102, 0.12);
-}
-
-.post-content-wrapper .post-body .heading-size-xs {
-    font-size: 100%;
-}
-
-.post-content-wrapper .post-body .heading-size-sm {
-    font-size: 110%;
-}
-
-.post-content-wrapper .post-body .heading-size-md {
-    font-size: 120%;
-}
-
-.post-content-wrapper .post-body .heading-size-lg {
-    font-size: 140%;
-}
-
-.post-content-wrapper .post-body .heading-size-xl {
-    font-size: 160%;
-}
-
-.post-content-wrapper .post-body .heading-space-tight,
-.single-post-content .heading-space-tight {
-    margin: 8px 0 4px 0;
-}
-
-.post-content-wrapper .post-body .heading-space-normal,
-.single-post-content .heading-space-normal {
-    margin: 12px 0 8px 0;
-}
-
-.post-content-wrapper .post-body .heading-space-loose,
-.single-post-content .heading-space-loose {
-    margin: 16px 0 12px 0;
 }
 
 .post-content-wrapper {
@@ -2172,26 +2125,30 @@ h1.post-title {
 
 .post-content blockquote.cite:before,
 .single-post-content blockquote.cite:before {
-    content: "";
+    content: "\201C";
     position: absolute;
-    top: 0;
-    left: 0;
-    width: 25px;
-    height: 25px;
-    background-image: url('icons/openquote.gif');
-    opacity: 0.72;
+    top: 2px;
+    left: 6px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 32px;
+    line-height: 1;
+    color: var(--ink-muted);
+    opacity: 0.45;
+    pointer-events: none;
 }
 
 .post-content blockquote.cite:after,
 .single-post-content blockquote.cite:after {
-    content: "";
+    content: "\201D";
     position: absolute;
-    bottom: 0;
-    right: 0;
-    width: 25px;
-    height: 25px;
-    background-image: url('icons/closequote.gif');
-    opacity: 0.72;
+    bottom: -8px;
+    right: 8px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 32px;
+    line-height: 1;
+    color: var(--ink-muted);
+    opacity: 0.45;
+    pointer-events: none;
 }
 
 .post-content p {
@@ -2356,18 +2313,6 @@ h1.post-title {
 }
 
 /* 单篇文章页面 */
-.single-wrapper {
-    align-items: stretch;
-}
-
-.single-main {
-    background-color: var(--bg-surface);
-    padding: 22px 28px;
-    border-radius: 0;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    border: 1px solid var(--border-surface);
-}
-
 .single-post-content {
     font-family: var(--article-font-family);
     font-size: var(--article-font-size);
@@ -2934,10 +2879,6 @@ h1.post-title {
     margin: 0;
     padding: 0;
     border-bottom: none;
-}
-
-.search-kbd {
-    display: none;
 }
 
 .section-action-btn {

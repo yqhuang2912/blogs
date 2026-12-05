@@ -6,10 +6,10 @@
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const DEFAULT_CATEGORIES = ['计算成像', '人工智能', '工程实践', '数学研究'];
     const CATEGORY_ICONS = {
-        '计算成像': `${BASE_PREFIX}icons/ct-scan.png`,
-        '人工智能': `${BASE_PREFIX}icons/technology.png`,
-        '工程实践': `${BASE_PREFIX}icons/implementation.png`,
-        '数学研究': `${BASE_PREFIX}icons/algorithm.png`,
+        '计算成像': `${BASE_PREFIX}icons/ct-scan.webp`,
+        '人工智能': `${BASE_PREFIX}icons/technology.webp`,
+        '工程实践': `${BASE_PREFIX}icons/implementation.webp`,
+        '数学研究': `${BASE_PREFIX}icons/algorithm.webp`,
     };
 
     const PRISM_RESOURCES = {

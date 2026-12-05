@@ -4,6 +4,35 @@ const fs = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 const cheerio = require('cheerio');
+const esbuild = require('esbuild');
+
+const POSTS_PER_PAGE = 10;
+const CATEGORY_ORDER = ['计算成像', '人工智能', '工程实践', '数学研究'];
+const CATEGORY_ICON_MAP = {
+    '计算成像': 'ct-scan.webp',
+    '人工智能': 'technology.webp',
+    '工程实践': 'implementation.webp',
+    '数学研究': 'algorithm.webp',
+    all: 'all.webp',
+};
+const SUMMARY_ALLOWED_TAGS = new Set([
+    'blockquote', 'div', 'figure', 'h2', 'h3', 'h4', 'ol', 'p', 'pre', 'table', 'ul',
+]);
+
+function minifyJs(code) {
+    return esbuild.transformSync(code, {
+        loader: 'js',
+        minify: true,
+        target: ['es2020'],
+    }).code;
+}
+
+function minifyCss(code) {
+    return esbuild.transformSync(code, {
+        loader: 'css',
+        minify: true,
+    }).code;
+}
 
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT = path.join(ROOT, '_site');
@@ -11,6 +40,7 @@ const PUBLIC_ENTRIES = [
     'index.html',
     'styles.css',
     'script.js',
+    'post-enhance.js',
     'assets',
     'icons',
     'partials',
@@ -131,6 +161,27 @@ function parseImageDimensions(buffer) {
         const width = buffer.readUInt32BE(16);
         const height = buffer.readUInt32BE(20);
         return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (buffer.length >= 30
+        && buffer.toString('ascii', 0, 4) === 'RIFF'
+        && buffer.toString('ascii', 8, 12) === 'WEBP') {
+        const chunk = buffer.toString('ascii', 12, 16);
+        if (chunk === 'VP8X') {
+            const width = 1 + buffer.readUIntLE(24, 3);
+            const height = 1 + buffer.readUIntLE(27, 3);
+            return width > 0 && height > 0 ? { width, height } : null;
+        }
+        if (chunk === 'VP8 ' && buffer[23] === 0x9D && buffer[24] === 0x01 && buffer[25] === 0x2A) {
+            const width = buffer.readUInt16LE(26) & 0x3FFF;
+            const height = buffer.readUInt16LE(28) & 0x3FFF;
+            return width > 0 && height > 0 ? { width, height } : null;
+        }
+        if (chunk === 'VP8L' && buffer[20] === 0x2F) {
+            const bits = buffer.readUInt32LE(21);
+            const width = (bits & 0x3FFF) + 1;
+            const height = ((bits >> 14) & 0x3FFF) + 1;
+            return width > 0 && height > 0 ? { width, height } : null;
+        }
     }
     if (buffer[0] === 0xFF && buffer[1] === 0xD8) {
         let offset = 2;
@@ -453,7 +504,149 @@ function buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, root
 `;
 }
 
-function injectHeadEnhancements($, { title, description, ogType, rootPrefix = '' }) {
+function buildOrderedCategories(sortedPosts) {
+    const counts = new Map();
+    for (const post of sortedPosts || []) {
+        const categories = Array.isArray(post?.categories) ? post.categories : [];
+        for (const raw of categories) {
+            const name = String(raw || '').trim();
+            if (!name) continue;
+            const key = name.toLowerCase();
+            if (!counts.has(key)) counts.set(key, { name, count: 0 });
+            counts.get(key).count += 1;
+        }
+    }
+    const orderMap = new Map(CATEGORY_ORDER.map((c, idx) => [c.toLowerCase(), idx]));
+    return Array.from(counts.values()).sort((a, b) => {
+        const oa = orderMap.has(a.name.toLowerCase()) ? orderMap.get(a.name.toLowerCase()) : 999;
+        const ob = orderMap.has(b.name.toLowerCase()) ? orderMap.get(b.name.toLowerCase()) : 999;
+        if (oa !== ob) return oa - ob;
+        if (b.count !== a.count) return b.count - a.count;
+        return a.name.localeCompare(b.name, 'zh-Hans');
+    });
+}
+
+function renderCategoryNavItemsHtml(sortedPosts, rootPrefix, { markAllActive = false } = {}) {
+    const entries = buildOrderedCategories(sortedPosts);
+    const totalCount = Array.isArray(sortedPosts) ? sortedPosts.length : 0;
+    const fallbackSrc = `${rootPrefix}icons/algorithm.webp`;
+    const makeItem = (label, value, count, isAll) => {
+        const href = isAll
+            ? `${rootPrefix}index.html`
+            : `${rootPrefix}index.html?category=${encodeURIComponent(value)}`;
+        const iconFile = isAll ? CATEGORY_ICON_MAP.all : (CATEGORY_ICON_MAP[value.toLowerCase()] || CATEGORY_ICON_MAP[value] || 'algorithm.webp');
+        const iconSrc = `${rootPrefix}icons/${iconFile}`;
+        const activeClass = isAll && markAllActive ? ' active' : '';
+        const ariaCurrent = isAll && markAllActive ? ' aria-current="page"' : '';
+        const dataCat = isAll ? 'all' : escapeHtml(value.toLowerCase());
+        return `<a class="cat-item${activeClass}" href="${escapeHtml(href)}" data-category="${dataCat}" title="${escapeHtml(label)}（${count} 篇）"${ariaCurrent}><img class="icon-img" src="${escapeHtml(iconSrc)}" alt="${escapeHtml(label)}" width="26" height="26" loading="eager" decoding="async" onerror="this.onerror=null;this.src='${escapeHtml(fallbackSrc)}'"><span class="label">${escapeHtml(label)}</span></a>`;
+    };
+    const items = [makeItem('全部文章', '', totalCount, true)];
+    for (const entry of entries) {
+        items.push(makeItem(entry.name, entry.name, entry.count, false));
+    }
+    return items.join('');
+}
+
+function renderRecentPostsItemsHtml(sortedPosts, rootPrefix) {
+    const top = (sortedPosts || []).slice(0, 5);
+    if (!top.length) {
+        return '<li><span class="list-loading">暂无文章</span></li>';
+    }
+    return top
+        .map((post) => {
+            const href = resolveComponentLink(post.link, rootPrefix) || '#';
+            return `<li><a href="${escapeHtml(href)}">${escapeHtml(post.title || '未命名文章')}</a></li>`;
+        })
+        .join('');
+}
+
+function renderTagCloudItemsHtml(sortedPosts, rootPrefix) {
+    const tagMap = new Map();
+    for (const post of sortedPosts || []) {
+        const tags = Array.isArray(post?.tags) ? post.tags : [];
+        for (const raw of tags) {
+            const name = String(raw || '').trim();
+            if (!name) continue;
+            const key = name.toLowerCase();
+            if (!tagMap.has(key)) tagMap.set(key, { name, count: 0 });
+            tagMap.get(key).count += 1;
+        }
+    }
+    const entries = Array.from(tagMap.values()).sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        return a.name.localeCompare(b.name, 'zh-Hans');
+    });
+    return entries
+        .map(({ name }) => {
+            const href = `${rootPrefix}index.html?tag=${encodeURIComponent(name)}`;
+            return `<a class="tag-item" href="${escapeHtml(href)}" data-tag-key="${escapeHtml(name.toLowerCase())}">${escapeHtml(name)}</a>`;
+        })
+        .join('');
+}
+
+function buildPrerenderSummaryHtml(summary, rootPrefix) {
+    if (!Array.isArray(summary) || !summary.length) {
+        return '<p>暂无摘要。</p>';
+    }
+    const combined = summary
+        .map((item) => {
+            if (!item || typeof item.html !== 'string') return '';
+            const desiredTag = typeof item.type === 'string' ? item.type.toLowerCase() : 'p';
+            const tag = SUMMARY_ALLOWED_TAGS.has(desiredTag) ? desiredTag : 'p';
+            const normalized = item.html.replace(/\\\\(?=\S)/g, '\\');
+            const trimmed = normalized.trim();
+            const openRe = new RegExp(`^<${tag}(?=\\s|>)`, 'i');
+            const closeRe = new RegExp(`</${tag}>\\s*$`, 'i');
+            if (openRe.test(trimmed) && closeRe.test(trimmed)) {
+                return trimmed;
+            }
+            return `<${tag}>${normalized}</${tag}>`;
+        })
+        .join('\n');
+    if (rootPrefix === '') {
+        return combined
+            .replace(/(\bsrc\s*=\s*["'])\.\.\/assets\//gi, '$1assets/')
+            .replace(/(\bsrcset\s*=\s*["'][^"']*)\.\.\/assets\//gi, (m) => m.replace(/\.\.\/assets\//gi, 'assets/'));
+    }
+    return combined;
+}
+
+function renderIndexCardHtml(post, postHeaderTemplate, postCardTemplate, rootPrefix) {
+    const resolvedLink = resolveComponentLink(post.link, rootPrefix) || '#';
+    const titleElement = `<h2 class="post-title"><a href="${escapeHtml(resolvedLink)}">${escapeHtml(post.title || '')}</a></h2>`;
+    const metaHtml = buildStructuredMetaHtml(post, rootPrefix);
+    const bodyHtml = `<div class="post-content">${buildPrerenderSummaryHtml(post.summary, rootPrefix)}<p><a href="${escapeHtml(resolvedLink)}" class="read-more">阅读全文 <span class="read-more-arrow" aria-hidden="true">→</span></a></p></div>`;
+    const mergedTemplate = postCardTemplate.replace(/\{\{INCLUDE:post-header\}\}/g, () => postHeaderTemplate);
+    const replacements = {
+        ROOT: rootPrefix,
+        DAY: escapeHtml(post.day || ''),
+        MONTH: escapeHtml(post.month || ''),
+        TITLE: escapeHtml(post.title || ''),
+        TITLE_ELEMENT: titleElement,
+        EDIT_LINK_ATTR: 'hidden',
+        META_CLASS: 'post-meta',
+        META: metaHtml,
+        WRAPPER_CLASS: 'post-content-wrapper',
+        BODY: bodyHtml,
+    };
+    const inner = Object.entries(replacements).reduce(
+        (acc, [key, value]) => acc.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), () => value),
+        mergedTemplate,
+    ).trim();
+    return `<article class="post">${inner}</article>`;
+}
+
+function postHasMathContent($) {
+    const contentEl = $('.single-post-content').first();
+    if (!contentEl.length) return true;
+    const clone = contentEl.clone();
+    clone.find('pre, code, script, style').remove();
+    const text = clone.text();
+    return /\$\$|\\\[|\\\(|\\begin\{|(?<!\\)\$[^$\n]+\$/.test(text);
+}
+
+function injectHeadEnhancements($, { title, description, ogType, rootPrefix = '', needsJsDelivr = true }) {
     const head = $('head').first();
     if (!head.length) {
         return;
@@ -485,7 +678,7 @@ function injectHeadEnhancements($, { title, description, ogType, rootPrefix = ''
             href: `${rootPrefix}feed.xml`,
         }));
     }
-    if (!head.find('link[rel="preconnect"][href="https://cdn.jsdelivr.net"]').length) {
+    if (needsJsDelivr && !head.find('link[rel="preconnect"][href="https://cdn.jsdelivr.net"]').length) {
         insertNode($(PRECONNECT_TAG));
     }
 }
@@ -497,10 +690,12 @@ async function transformHtmlDocument(html, {
     outputDir,
     partialsDir,
     postHeaderTemplate,
+    postCardTemplate = '',
     postNavTemplate,
     sortedPosts,
     postById,
     scriptHash,
+    postScriptHash = '',
     styleHash,
     dimCache,
 }) {
@@ -556,7 +751,54 @@ async function transformHtmlDocument(html, {
         });
     }
 
-    // 4. 锁定 MathJax SRI + 资源内容哈希缓存破坏
+    // 3b. 构建期预渲染顶栏分类、侧边栏最新文章/标签云与首页第 1 页列表，消除首屏闪烁
+    const isIndexPage = !isPostPage && $('[data-post-list]').length > 0;
+    if (Array.isArray(sortedPosts) && sortedPosts.length) {
+        const categoryNavHtml = renderCategoryNavItemsHtml(sortedPosts, rootPrefix, { markAllActive: isIndexPage });
+        $('[data-category-nav]').each((_, node) => {
+            $(node).html(categoryNavHtml);
+        });
+        const recentHtml = renderRecentPostsItemsHtml(sortedPosts, rootPrefix);
+        $('[data-recent-posts]').each((_, node) => {
+            $(node).html(recentHtml);
+        });
+        const tagHtml = renderTagCloudItemsHtml(sortedPosts, rootPrefix);
+        if (tagHtml) {
+            $('[data-tag-section]').each((_, node) => {
+                $(node).removeAttr('hidden');
+                $(node).find('[data-tag-cloud]').html(tagHtml);
+            });
+        }
+        if (isIndexPage && postCardTemplate && postHeaderTemplate) {
+            const pageOnePosts = sortedPosts.slice(0, POSTS_PER_PAGE);
+            const cardsHtml = pageOnePosts
+                .map((post) => renderIndexCardHtml(post, postHeaderTemplate, postCardTemplate, rootPrefix))
+                .join('\n');
+            $('[data-post-list]').first()
+                .attr('data-prerendered', 'true')
+                .html(cardsHtml);
+            // 内联组件模板，客户端翻页/筛选无需发额外 HTTP 请求拉取 partials/components/
+            const body = $('body').first();
+            if (body.length && !$('#tpl-post-card').length) {
+                body.append(`\n    <template id="tpl-post-card">${postCardTemplate.trim()}</template>`);
+                body.append(`\n    <template id="tpl-post-header">${postHeaderTemplate.trim()}</template>\n`);
+            }
+        }
+    }
+
+    // 4. 条件裁剪无公式文章页的 MathJax，锁定 MathJax SRI + 资源内容哈希缓存破坏
+    let hasMath = true;
+    if (isPostPage) {
+        hasMath = postHasMathContent($);
+        if (!hasMath) {
+            $('script#MathJax-script').remove();
+            $('head script:not([src])').each((_, node) => {
+                if (/\bMathJax\s*=/.test($(node).text())) {
+                    $(node).remove();
+                }
+            });
+        }
+    }
     $('script#MathJax-script').each((_, node) => {
         const src = $(node).attr('src') || '';
         if (src === 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js') {
@@ -572,6 +814,9 @@ async function transformHtmlDocument(html, {
             const src = $(node).attr('src') || '';
             if (/^(?:\.\.\/)?script\.js(?:\?.*)?$/.test(src)) {
                 $(node).attr('src', `${src.split('?', 1)[0]}?v=${scriptHash}`);
+                if (isPostPage && postScriptHash) {
+                    $(node).after(`\n    <script src="${rootPrefix}post-enhance.js?v=${postScriptHash}"></script>`);
+                }
             }
         });
     }
@@ -584,20 +829,29 @@ async function transformHtmlDocument(html, {
         });
     }
 
-    // 5. 注入 SEO/OG、RSS 和 preconnect
+    // 5. 注入 SEO/OG、RSS 和按需 preconnect
+    const hasCodeBlocks = $('pre code').length > 0;
+    const needsJsDelivr = hasMath || hasCodeBlocks;
     injectHeadEnhancements($, {
         title: pageTitle,
         description,
         ogType: isPostPage ? 'article' : 'website',
         rootPrefix,
+        needsJsDelivr,
     });
 
     // 6. 为图片补齐 lazy/decoding 与基于像素尺寸的固有宽高（校验 realpath 且忽略百分比尺寸）
     const imgNodes = $('img').toArray();
     for (const node of imgNodes) {
         const $img = $(node);
+        const isAboveFoldHeaderImg = $img.hasClass('logo-img')
+            || $img.hasClass('icon-img')
+            || $img.closest('header.main-header').length > 0;
         if (!$img.attr('loading')) {
-            $img.attr('loading', 'lazy');
+            $img.attr('loading', isAboveFoldHeaderImg ? 'eager' : 'lazy');
+        }
+        if ($img.hasClass('logo-img') && !$img.attr('fetchpriority')) {
+            $img.attr('fetchpriority', 'high');
         }
         if (!$img.attr('decoding')) {
             $img.attr('decoding', 'async');
@@ -645,17 +899,71 @@ async function transformHtmlDocument(html, {
 
 async function optimizeHtml() {
     const files = await listHtmlFiles(OUTPUT);
+    // 构建期压缩核心 CSS / JS（源码保持可读，产物极限瘦身），再计算内容哈希
+    const scriptOutPath = path.join(OUTPUT, 'script.js');
+    const postScriptOutPath = path.join(OUTPUT, 'post-enhance.js');
+    const styleOutPath = path.join(OUTPUT, 'styles.css');
+    const minifiedScript = minifyJs(await fs.readFile(scriptOutPath, 'utf8'));
+    const minifiedPostScript = minifyJs(await fs.readFile(postScriptOutPath, 'utf8'));
+    const minifiedStyle = minifyCss(await fs.readFile(styleOutPath, 'utf8'));
+    await fs.writeFile(scriptOutPath, minifiedScript, 'utf8');
+    await fs.writeFile(postScriptOutPath, minifiedPostScript, 'utf8');
+    await fs.writeFile(styleOutPath, minifiedStyle, 'utf8');
+
     const scriptHash = crypto.createHash('sha256')
-        .update(await fs.readFile(path.join(OUTPUT, 'script.js')))
+        .update(minifiedScript)
+        .digest('hex')
+        .slice(0, 12);
+    const postScriptHash = crypto.createHash('sha256')
+        .update(minifiedPostScript)
         .digest('hex')
         .slice(0, 12);
     const styleHash = crypto.createHash('sha256')
-        .update(await fs.readFile(path.join(OUTPUT, 'styles.css')))
+        .update(minifiedStyle)
         .digest('hex')
         .slice(0, 12);
 
     const manifestRaw = await fs.readFile(path.join(OUTPUT, 'posts', 'manifest.json'), 'utf8');
     const manifest = JSON.parse(manifestRaw);
+    if (Array.isArray(manifest.posts)) {
+        for (const post of manifest.posts) {
+            if (!Array.isArray(post.summary)) continue;
+            for (const block of post.summary) {
+                if (typeof block?.html !== 'string' || !block.html.includes('.png')) continue;
+                const matches = [...block.html.matchAll(/(\.\.\/assets\/[^"'\s]+\.png)\b/g)];
+                for (const [fullMatch] of matches) {
+                    const pngAbs = path.resolve(OUTPUT, 'posts', fullMatch);
+                    const webpAbs = pngAbs.replace(/\.png$/i, '.webp');
+                    try {
+                        await fs.access(pngAbs);
+                    } catch {
+                        try {
+                            await fs.access(webpAbs);
+                            block.html = block.html.replace(fullMatch, fullMatch.replace(/\.png$/i, '.webp'));
+                        } catch {
+                            // 保持原样
+                        }
+                    }
+                }
+            }
+        }
+    }
+    await fs.writeFile(
+        path.join(OUTPUT, 'posts', 'manifest.json'),
+        `${JSON.stringify(manifest)}\n`,
+        'utf8',
+    );
+    // 为文章页与 404 页生成不含 summary 的轻量目录（~7KB，比 manifest 小 82%）
+    const catalog = {
+        generatedAt: manifest.generatedAt,
+        postCount: manifest.postCount,
+        posts: (Array.isArray(manifest.posts) ? manifest.posts : []).map(({ summary, ...rest }) => rest),
+    };
+    await fs.writeFile(
+        path.join(OUTPUT, 'posts', 'catalog.json'),
+        `${JSON.stringify(catalog)}\n`,
+        'utf8',
+    );
     const sortedPosts = (Array.isArray(manifest.posts) ? manifest.posts : [])
         .slice()
         .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
@@ -663,6 +971,7 @@ async function optimizeHtml() {
 
     const partialsDir = path.join(OUTPUT, 'partials');
     const postHeaderTemplate = await fs.readFile(path.join(partialsDir, 'components', 'post-header.html'), 'utf8');
+    const postCardTemplate = await fs.readFile(path.join(partialsDir, 'components', 'post-card.html'), 'utf8');
     const postNavTemplate = await fs.readFile(path.join(partialsDir, 'components', 'post-navigation.html'), 'utf8');
     const dimCache = new Map();
     const searchIndexItems = [];
@@ -706,10 +1015,12 @@ async function optimizeHtml() {
             outputDir: OUTPUT,
             partialsDir,
             postHeaderTemplate,
+            postCardTemplate,
             postNavTemplate,
             sortedPosts,
             postById,
             scriptHash,
+            postScriptHash,
             styleHash,
             dimCache,
         });
@@ -727,9 +1038,16 @@ async function optimizeHtml() {
     await fs.writeFile(path.join(OUTPUT, 'sitemap.xml'), buildSitemapXml(sortedPosts), 'utf8');
 
     const notFoundRootPrefix = getSiteBasePath(SITE_URL);
-    const navbarHtml = (await fs.readFile(path.join(partialsDir, 'navbar.html'), 'utf8'))
-        .replace(/\{\{ROOT\}\}/g, notFoundRootPrefix)
-        .trim();
+    const $notFoundNav = cheerio.load(
+        (await fs.readFile(path.join(partialsDir, 'navbar.html'), 'utf8'))
+            .replace(/\{\{ROOT\}\}/g, notFoundRootPrefix)
+            .trim(),
+        null,
+        false,
+    );
+    $notFoundNav('[data-category-nav]').html(renderCategoryNavItemsHtml(sortedPosts, notFoundRootPrefix));
+    $notFoundNav('[data-recent-posts]').html(renderRecentPostsItemsHtml(sortedPosts, notFoundRootPrefix));
+    const navbarHtml = $notFoundNav.html().trim();
     const footerHtml = (await fs.readFile(path.join(partialsDir, 'footer.html'), 'utf8'))
         .replace(/\{\{ROOT\}\}/g, notFoundRootPrefix)
         .trim();
@@ -738,6 +1056,8 @@ async function optimizeHtml() {
         buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, rootPrefix: notFoundRootPrefix }),
         'utf8',
     );
+    // 所有 HTML 均已完成静态内联，生产产物移除冗余的 partials/ 目录
+    await fs.rm(partialsDir, { recursive: true, force: true });
     return { styleHash, scriptHash };
 }
 
@@ -785,13 +1105,18 @@ async function buildRemoteEditorBundle({ styleHash = '' } = {}) {
     const editOutDir = path.join(OUTPUT, 'edit');
     await fs.mkdir(editOutDir, { recursive: true });
 
-    const [indexTpl, editorCss, markdownUtils, adapterJs, editorJs] = await Promise.all([
+    const [indexTpl, rawEditorCss, rawMarkdownUtils, rawAdapterJs, rawEditorJs] = await Promise.all([
         fs.readFile(path.join(editorSrcDir, 'index.html'), 'utf8'),
         fs.readFile(path.join(editorSrcDir, 'editor.css'), 'utf8'),
         fs.readFile(path.join(editorSrcDir, 'markdown-utils.js'), 'utf8'),
         fs.readFile(path.join(editorSrcDir, 'github-adapter.js'), 'utf8'),
         fs.readFile(path.join(editorSrcDir, 'editor.js'), 'utf8'),
     ]);
+
+    const editorCss = minifyCss(rawEditorCss);
+    const markdownUtils = minifyJs(rawMarkdownUtils);
+    const adapterJs = minifyJs(rawAdapterJs);
+    const editorJs = minifyJs(rawEditorJs);
 
     const shortHash = (content) => crypto.createHash('sha256').update(content).digest('hex').slice(0, 10);
     const editorCssHash = shortHash(editorCss);
