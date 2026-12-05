@@ -77,10 +77,12 @@ test('code blocks use one self-contained Scientific Spaces-style theme', () => {
     assert.match(script, /function ensureCodeLineNumbers/);
     assert.match(script, /rows\.className\s*=\s*'line-numbers-rows'/);
     assert.match(styles, /--code-bg:\s*#f5f2f0/);
-    assert.match(styles, /\.code-block\s*\{[\s\S]*--code-font-size:\s*var\(--article-font-size\)/s);
+    assert.match(styles, /--code-font-family:\s*ui-monospace/);
+    assert.match(styles, /--code-font-size:\s*13px/);
+    assert.match(styles, /--code-row-height:\s*22px/);
     assert.match(styles, /\.token\.comment,[\s\S]*color:\s*#708090/s);
     assert.match(styles, /\.token\.keyword\s*\{[\s\S]*color:\s*#07a/s);
-    assert.match(styles, /\.line-numbers \.line-numbers-rows[\s\S]*border-right:\s*1px solid #999/s);
+    assert.match(styles, /\.line-numbers \.line-numbers-rows[\s\S]*border-right:\s*1px solid var\(--code-gutter-border\)/s);
 });
 
 test('images remain proportional and figures stay within content width', () => {
