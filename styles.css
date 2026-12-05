@@ -2513,6 +2513,9 @@ h1.post-title {
     border-radius: 4px;
     color: var(--link-sidebar);
     text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: color var(--dur-micro) var(--ease-standard),
                 background-color var(--dur-micro) var(--ease-standard),
                 opacity var(--dur-micro) var(--ease-standard),

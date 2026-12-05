@@ -3276,6 +3276,7 @@ function initContentOverview() {
             const link = document.createElement('a');
             link.href = `#${id}`;
             link.textContent = title;
+            link.title = title;
             link.dataset.tocTarget = id;
             link.addEventListener('click', (event) => {
                 if (!isPlainLeftClick(event)) {
