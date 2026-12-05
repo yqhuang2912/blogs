@@ -2772,52 +2772,6 @@ h1.post-title {
     transform: none !important;
 }
 
-/* 窄屏过度缩小公式的原尺寸横向展开切换 */
-mjx-container[display="true"].is-expanded-scroll {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding: 6px 2px 8px;
-    overscroll-behavior-inline: contain;
-    -webkit-overflow-scrolling: touch;
-}
-
-.math-expand-row {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    justify-content: flex-end;
-    margin: 6px 0 10px;
-}
-
-.math-expand-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 9px;
-    border: 1px solid var(--border-surface);
-    border-radius: 999px;
-    background: var(--bg-surface-subtle);
-    color: var(--ink-muted);
-    font-size: 11px;
-    font-family: inherit;
-    cursor: pointer;
-    transition: border-color var(--dur-micro) var(--ease-standard),
-                color var(--dur-micro) var(--ease-standard),
-                background-color var(--dur-micro) var(--ease-standard),
-                transform var(--dur-press) var(--ease-spring);
-}
-
-.math-expand-btn:hover {
-    border-color: var(--accent-lime);
-    color: var(--ink-primary);
-}
-
-.math-expand-btn:active {
-    transform: scale(0.95);
-}
-
 /* 移动端文章页快捷目录浮钮（桌面端隐藏） */
 .mobile-toc-fab {
     display: none;
@@ -3848,6 +3802,30 @@ code {
 
 /* 响应式设置 */
 @media (max-width: 768px) {
+    body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg-surface);
+    }
+
+    .page-container {
+        max-width: none;
+        margin: 0;
+        background-color: var(--bg-surface);
+        box-shadow: none;
+        border-radius: 0;
+    }
+
+    .top-bar {
+        margin: 0;
+        padding: 7px 14px 2px;
+        background: var(--bg-header-start);
+    }
+
+    .top-bar-container {
+        padding: 0;
+    }
+
     .mobile-header-actions {
         display: inline-flex;
     }
@@ -3866,18 +3844,45 @@ code {
     }
 
     .main-header {
-        padding: 12px 6px 10px;
+        margin: 0;
+        padding: 8px 14px 12px;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .header-container {
+        padding: 0;
+        flex-direction: row;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
     }
 
     .main-content {
         flex-direction: column;
-        padding: 12px;
+        margin: 0;
+        padding: 14px 14px 20px;
         gap: 12px;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
     }
 
     .wrapper {
         padding: 0;
         border-right: none;
+    }
+
+    .footer {
+        margin: 0;
+        padding: 14px 14px 18px;
+        color: var(--ink-subtle);
+        background: var(--bg-surface-subtle);
+        border-top: 1px solid var(--border-hairline);
+    }
+
+    .footer a {
+        color: var(--link-sidebar);
     }
 
     .post-header {
@@ -3893,13 +3898,6 @@ code {
         gap: 6px;
         align-items: flex-start;
         justify-content: flex-start;
-    }
-
-    .header-container {
-        flex-direction: row;
-        gap: 12px;
-        align-items: center;
-        justify-content: space-between;
     }
 
     .post {
@@ -4110,7 +4108,6 @@ code {
     .back-to-top,
     .mobile-toc-fab,
     .eq-popover,
-    .math-expand-row,
     .figure-zoom-btn,
     .image-lightbox,
     .related-posts,

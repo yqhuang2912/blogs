@@ -159,11 +159,10 @@ test('interactive controls are reversible, history-aware, IME-safe, and non-inte
     assert.match(styles, /\.filter-chip-label\s*\{[\s\S]*text-overflow:\s*ellipsis/s);
 });
 
-test('equation references preview in place, tight display math can expand, and TOC includes h2/h3 with mobile quick access', () => {
+test('equation references preview in place, wide display math scales without expand buttons, and TOC includes h2/h3 with mobile quick access', () => {
     assert.match(script, /function initEquationReferences/);
     assert.match(script, /eq-popover/);
-    assert.match(script, /function syncMathExpandToggle/);
-    assert.match(script, /is-expanded-scroll/);
+    assert.doesNotMatch(script, /function syncMathExpandToggle|展开原尺寸滑动查看/);
     assert.match(script, /querySelectorAll\('h2, h3'\)/);
     assert.match(script, /mobile-toc-fab/);
     assert.match(styles, /\.eq-popover\s*\{/);

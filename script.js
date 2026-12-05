@@ -2647,54 +2647,7 @@ async function typesetMath(container) {
     }
 }
 
-function removeMathExpandToggle(math) {
-    const next = math?.nextElementSibling;
-    if (next && next.classList.contains('math-expand-row')) {
-        next.remove();
-    }
-}
-
-function syncMathExpandToggle(math, isTightScaled) {
-    if (!math || !math.parentNode) {
-        return;
-    }
-    if (!isTightScaled && !math.classList.contains('is-expanded-scroll')) {
-        removeMathExpandToggle(math);
-        return;
-    }
-    let row = math.nextElementSibling;
-    if (!row || !row.classList.contains('math-expand-row')) {
-        row = document.createElement('div');
-        row.className = 'math-expand-row';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'math-expand-btn';
-        btn.addEventListener('click', () => {
-            const expanded = math.classList.toggle('is-expanded-scroll');
-            if (expanded) {
-                math.style.removeProperty('transform');
-                math.style.removeProperty('transform-origin');
-                math.style.removeProperty('width');
-                math.style.removeProperty('margin-bottom');
-                btn.textContent = '收起缩放视图';
-                btn.setAttribute('aria-pressed', 'true');
-            } else {
-                btn.setAttribute('aria-pressed', 'false');
-                fitDisplayMath(math.parentElement || document);
-            }
-        });
-        row.appendChild(btn);
-        math.parentNode.insertBefore(row, math.nextSibling);
-    }
-    const btn = row.querySelector('.math-expand-btn');
-    if (btn) {
-        const expanded = math.classList.contains('is-expanded-scroll');
-        btn.textContent = expanded ? '收起缩放视图' : '展开原尺寸滑动查看';
-        btn.setAttribute('aria-pressed', String(expanded));
-    }
-}
-
-function fitDisplayMath(root = document, { forceFit = false } = {}) {
+function fitDisplayMath(root = document) {
     if (!root || typeof root.querySelectorAll !== 'function') {
         return;
     }
@@ -2702,12 +2655,6 @@ function fitDisplayMath(root = document, { forceFit = false } = {}) {
     root.querySelectorAll('mjx-container[display="true"]').forEach((math) => {
         if (math.parentElement?.closest('mjx-container') || math.closest('.eq-popover')) {
             return;
-        }
-
-        const wasExpanded = math.classList.contains('is-expanded-scroll');
-        if (forceFit && wasExpanded) {
-            math.dataset.restoreExpanded = 'true';
-            math.classList.remove('is-expanded-scroll');
         }
 
         math.style.removeProperty('transform');
@@ -2727,18 +2674,10 @@ function fitDisplayMath(root = document, { forceFit = false } = {}) {
         );
         // 忽略 1px 以内的亚像素舍入误差，避免宽度 100% 的编号公式被误缩放并抹掉底部间距
         if (!parentWidth || mathWidth <= parentWidth + 1) {
-            math.classList.remove('is-expanded-scroll');
-            delete math.dataset.restoreExpanded;
-            removeMathExpandToggle(math);
             return;
         }
 
         const scale = parentWidth / mathWidth;
-        if (!forceFit && math.classList.contains('is-expanded-scroll')) {
-            syncMathExpandToggle(math, true);
-            return;
-        }
-
         const naturalHeight = math.getBoundingClientRect().height;
         const baseMarginBottom = typeof window.getComputedStyle === 'function'
             ? (Number.parseFloat(window.getComputedStyle(math).marginBottom) || 0)
@@ -2748,7 +2687,6 @@ function fitDisplayMath(root = document, { forceFit = false } = {}) {
         math.style.transformOrigin = 'top left';
         math.style.marginBottom = `${(baseMarginBottom - naturalHeight * (1 - scale)).toFixed(2)}px`;
         math.dataset.fitScale = scale.toFixed(4);
-        syncMathExpandToggle(math, scale < 0.76);
     });
 
     optimizeInlineMath(root);
@@ -3074,7 +3012,7 @@ function initEquationReferences() {
             const clone = entry.node.cloneNode(true);
             clone.removeAttribute('id');
             clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-            clone.classList.remove('eq-target', 'eq-highlight', 'is-expanded-scroll');
+            clone.classList.remove('eq-target', 'eq-highlight');
             clone.style.removeProperty('transform');
             clone.style.removeProperty('transform-origin');
             clone.style.removeProperty('width');
@@ -3707,14 +3645,8 @@ function initPdfDownload() {
         fitDisplayMath(document, { forceFit: true });
         window.print();
     });
-    window.addEventListener('beforeprint', () => fitDisplayMath(document, { forceFit: true }));
-    window.addEventListener('afterprint', () => {
-        document.querySelectorAll('mjx-container[data-restore-expanded="true"]').forEach((math) => {
-            delete math.dataset.restoreExpanded;
-            math.classList.add('is-expanded-scroll');
-        });
-        fitDisplayMath(document);
-    });
+    window.addEventListener('beforeprint', () => fitDisplayMath(document));
+    window.addEventListener('afterprint', () => fitDisplayMath(document));
 }
 
 function initRelatedPosts(rootPrefix, posts) {
