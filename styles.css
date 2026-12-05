@@ -2477,10 +2477,7 @@ h1.post-title {
     .post-nav .prev-post,
     .post-nav .next-post {
         display: inline-flex;
-    }
-
-    .post-nav .next-post {
-        align-self: flex-end;
+        max-width: calc(100% - 54px);
     }
 
     .post-nav .next-post:only-child {
@@ -3858,6 +3855,10 @@ code {
     .wrapper {
         padding: 0;
         border-right: none;
+    }
+
+    .footer {
+        padding: 10px 10px 64px;
     }
 
     .post-header {
