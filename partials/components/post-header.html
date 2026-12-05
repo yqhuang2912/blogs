@@ -7,8 +7,15 @@
         {{TITLE_ELEMENT}}
         <div class="{{META_CLASS}}">
             {{META}}
-            <button type="button" class="download-pdf-btn" data-download-pdf aria-label="打印或导出为 PDF"
-                title="打印 / 导出 PDF" hidden></button>
+            <span class="post-actions">
+                <a class="edit-post-btn" {{EDIT_LINK_ATTR}} aria-label="编辑文章" title="编辑文章">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m15 5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"></path>
+                    </svg>
+                </a>
+                <button type="button" class="download-pdf-btn" data-download-pdf aria-label="打印或导出为 PDF"
+                    title="打印 / 导出 PDF" hidden></button>
+            </span>
         </div>
     </div>
 </div>

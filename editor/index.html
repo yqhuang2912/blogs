@@ -6,16 +6,6 @@
     <meta name="editor-token" content="__EDITOR_TOKEN__">
     <title>写作台 | 慢变量</title>
     <link rel="icon" href="/icons/deceleration.png" type="image/png">
-    <script>
-        (function () {
-            try {
-                var t = localStorage.getItem('blog-theme');
-                if (t === 'dark' || t === 'light') {
-                    document.documentElement.setAttribute('data-theme', t);
-                }
-            } catch (e) {}
-        })();
-    </script>
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/editor/editor.css">
     <script>
@@ -68,15 +58,6 @@
                 查看文章 ↗
             </a>
             <button type="button" class="ed-ghost-btn" id="logout-btn" hidden>退出登录</button>
-            <button type="button" class="ed-icon-btn" id="theme-toggle-btn" aria-label="切换深浅色外观" title="切换深浅色外观">
-                <svg class="ed-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="4"></circle>
-                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
-                </svg>
-                <svg class="ed-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                </svg>
-            </button>
             <button type="button" class="ed-secondary-btn" id="save-btn" disabled>保存</button>
             <button type="button" class="ed-primary-btn" id="publish-btn" disabled>发布文章</button>
         </div>

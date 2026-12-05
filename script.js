@@ -1,117 +1,5 @@
-const THEME_STORAGE_KEY = 'blog-theme';
 const componentCache = {};
 const copyResetTimers = new WeakMap();
-
-function getSystemTheme() {
-    if (typeof window === 'undefined' || !window.matchMedia) {
-        return 'light';
-    }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function getSavedTheme() {
-    try {
-        const value = window.localStorage.getItem(THEME_STORAGE_KEY);
-        return value === 'dark' || value === 'light' ? value : null;
-    } catch {
-        return null;
-    }
-}
-
-function getEffectiveTheme() {
-    if (typeof document !== 'undefined') {
-        const applied = document.documentElement.getAttribute('data-theme');
-        if (applied === 'dark' || applied === 'light') {
-            return applied;
-        }
-    }
-    return getSavedTheme() || getSystemTheme();
-}
-
-function applyTheme(theme, { persist = false, animate = false } = {}) {
-    if (typeof document === 'undefined') {
-        return;
-    }
-    const root = document.documentElement;
-    const systemTheme = getSystemTheme();
-
-    if (animate && !prefersReducedMotion()) {
-        root.classList.add('theme-transitioning');
-        window.clearTimeout(applyTheme._timer);
-        applyTheme._timer = window.setTimeout(() => {
-            root.classList.remove('theme-transitioning');
-        }, 200);
-    }
-
-    const shouldFollowSystem = !theme || (persist && theme === systemTheme);
-    if (shouldFollowSystem) {
-        root.removeAttribute('data-theme');
-    } else if (theme === 'dark' || theme === 'light') {
-        root.setAttribute('data-theme', theme);
-    }
-
-    if (persist) {
-        try {
-            if (shouldFollowSystem) {
-                window.localStorage.removeItem(THEME_STORAGE_KEY);
-            } else if (theme === 'dark' || theme === 'light') {
-                window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-            }
-        } catch {
-            // 存储受限时保留内存 DOM 状态作为唯一真相来源
-        }
-    }
-
-    syncThemeToggleButtons();
-}
-
-function syncThemeToggleButtons() {
-    if (typeof document === 'undefined') {
-        return;
-    }
-    const effective = getEffectiveTheme();
-    const nextLabel = effective === 'dark' ? '切换浅色外观' : '切换深色外观';
-    document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
-        button.setAttribute('aria-label', nextLabel);
-        button.title = nextLabel;
-        button.setAttribute('aria-pressed', String(effective === 'dark'));
-    });
-}
-
-function initThemeControls() {
-    syncThemeToggleButtons();
-    document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
-        if (button.dataset.themeBound === 'true') {
-            return;
-        }
-        button.dataset.themeBound = 'true';
-        button.addEventListener('click', () => {
-            const nextTheme = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
-            applyTheme(nextTheme, { persist: true, animate: true });
-        });
-    });
-
-    if (typeof window !== 'undefined' && window.matchMedia && !initThemeControls._boundMedia) {
-        initThemeControls._boundMedia = true;
-        const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-        const onSystemChange = () => {
-            if (!getSavedTheme()) {
-                syncThemeToggleButtons();
-            }
-        };
-        if (typeof mediaQuery.addEventListener === 'function') {
-            mediaQuery.addEventListener('change', onSystemChange);
-        }
-    }
-}
-
-// 立即应用已保存的主题偏好，避免首屏闪烁
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    const savedTheme = getSavedTheme();
-    if (savedTheme) {
-        document.documentElement.setAttribute('data-theme', savedTheme);
-    }
-}
 
 function prefersReducedMotion() {
     return Boolean(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -236,6 +124,7 @@ async function buildComponentMarkup(templateString, data, bodyContent, rootPrefi
         WRAPPER_CLASS: wrapperClass,
         META_CLASS: metaClass,
         TITLE_ELEMENT: titleElement,
+        EDIT_LINK_ATTR: 'hidden',
     };
 
     const combinedMap = { ...data, ...baseMap };
@@ -297,6 +186,12 @@ function fixPostMetaLinks(rootPrefix) {
     const postMeta = document.querySelector('.post-header .post-meta, .post-meta');
     if (!postMeta) {
         return;
+    }
+
+    const editLink = postMeta.querySelector('.edit-post-btn[hidden]');
+    if (editLink && metadata.slug) {
+        editLink.href = `${rootPrefix}edit/?slug=${encodeURIComponent(metadata.slug)}`;
+        editLink.hidden = false;
     }
 
     const categoryLinks = postMeta.querySelectorAll('.meta-categories a[href="#"]');
@@ -4274,7 +4169,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const initialCategory = getCategoryFilter();
     const initialTag = getTagFilter();
     await injectPartials(rootPrefix);
-    initThemeControls();
     initFooterYear();
     bindHomeLinks(rootPrefix);
     initMobileDrawer(rootPrefix);

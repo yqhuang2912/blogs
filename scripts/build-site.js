@@ -46,7 +46,6 @@ function getSiteBasePath(siteUrl = SITE_URL) {
 const SITE_URL = normalizeSiteUrl(process.env.SITE_URL);
 const SITE_TITLE = '慢变量';
 const SITE_DESCRIPTION = '慢变量 — 慢下来，想明白。记录计算成像、人工智能、工程实践与数学推导的长期思考。';
-const THEME_INIT_SCRIPT = '<script>(function(){try{var t=localStorage.getItem("blog-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})();</script>';
 const PRECONNECT_TAG = '<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>';
 
 function escapeHtml(value) {
@@ -242,6 +241,7 @@ function renderPostHeaderTemplate(template, attrs, metadata, rootPrefix) {
         MONTH: escapeHtml(attrs['data-month'] || metadata?.month || ''),
         TITLE: escapeHtml(titleText),
         TITLE_ELEMENT: titleElement,
+        EDIT_LINK_ATTR: metadata?.slug ? `href="${escapeHtml(rootPrefix)}edit/?slug=${encodeURIComponent(metadata.slug)}"` : 'hidden',
         META_CLASS: metaClass,
         META: metaHtml,
     };
@@ -409,7 +409,6 @@ function buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, root
     <title>页面未找到 | 慢变量</title>
     <meta name="description" content="${escapeHtml(SITE_DESCRIPTION)}">
     <link rel="alternate" type="application/rss+xml" title="慢变量 RSS" href="${escapeHtml(base)}feed.xml">
-    ${THEME_INIT_SCRIPT}
     <link rel="stylesheet" href="${escapeHtml(base)}styles.css?v=${escapeHtml(styleHash)}">
     <link rel="icon" href="${escapeHtml(base)}icons/deceleration.png" type="image/png">
 </head>
@@ -488,10 +487,6 @@ function injectHeadEnhancements($, { title, description, ogType, rootPrefix = ''
     }
     if (!head.find('link[rel="preconnect"][href="https://cdn.jsdelivr.net"]').length) {
         insertNode($(PRECONNECT_TAG));
-    }
-    const hasThemeInit = head.find('script').toArray().some((el) => $(el).html()?.includes('blog-theme'));
-    if (!hasThemeInit) {
-        insertNode($(THEME_INIT_SCRIPT));
     }
 }
 
@@ -589,7 +584,7 @@ async function transformHtmlDocument(html, {
         });
     }
 
-    // 5. 注入 SEO/OG、RSS、preconnect 与首屏零闪白主题脚本
+    // 5. 注入 SEO/OG、RSS 和 preconnect
     injectHeadEnhancements($, {
         title: pageTitle,
         description,

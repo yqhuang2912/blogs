@@ -64,7 +64,6 @@
         loginRemember: document.getElementById('login-remember'),
         loginError: document.getElementById('remote-login-error'),
         loginSubmitBtn: document.getElementById('login-submit-btn'),
-        themeToggleBtn: document.getElementById('theme-toggle-btn'),
         saveBtn: document.getElementById('save-btn'),
         publishBtn: document.getElementById('publish-btn'),
         newDraftBtn: document.getElementById('new-draft-btn'),
@@ -1103,22 +1102,6 @@
             .replace(/^-+|-+$/g, '');
     }
 
-    function initThemeToggle() {
-        els.themeToggleBtn.addEventListener('click', () => {
-            const root = document.documentElement;
-            const current = root.getAttribute('data-theme');
-            const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            const isDark = current === 'dark' || (!current && prefersDark);
-            const next = isDark ? 'light' : 'dark';
-            root.setAttribute('data-theme', next);
-            try {
-                localStorage.setItem('blog-theme', next);
-            } catch {
-                // ignore storage errors
-            }
-        });
-    }
-
     function initPaneResizer() {
         let dragging = false;
         let startX = 0;
@@ -1246,7 +1229,6 @@
     }
 
     function bindEvents() {
-        initThemeToggle();
         initPaneResizer();
         initScrollSync();
 
@@ -1534,8 +1516,7 @@
     async function loadInitialDocuments() {
         await loadDraftList();
         const requestedSlug = new URLSearchParams(window.location.search).get('slug');
-        const initial = (requestedSlug && state.drafts.find((d) => d.slug === requestedSlug)?.slug)
-            || state.drafts[0]?.slug;
+        const initial = requestedSlug || state.drafts[0]?.slug;
         if (initial) {
             await openDraft(initial, { force: true });
         }

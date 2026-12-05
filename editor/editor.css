@@ -208,29 +208,6 @@ body.editor-app [hidden] {
     cursor: not-allowed;
 }
 
-/* 主题切换图标显示逻辑 */
-.ed-moon {
-    display: none;
-}
-
-@media screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .ed-sun {
-        display: none;
-    }
-    :root:not([data-theme="light"]) .ed-moon {
-        display: block;
-    }
-}
-
-@media screen {
-    :root[data-theme="dark"] .ed-sun {
-        display: none;
-    }
-    :root[data-theme="dark"] .ed-moon {
-        display: block;
-    }
-}
-
 /* 主体布局 */
 .ed-shell {
     flex: 1;
@@ -401,25 +378,13 @@ body.editor-app [hidden] {
 }
 
 @media screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .ed-badge-published {
+    .ed-badge-published {
         color: #8ee068;
     }
-    :root:not([data-theme="light"]) .ed-badge-draft {
+    .ed-badge-draft {
         color: #ffad5c;
     }
-    :root:not([data-theme="light"]) .ed-badge-ready {
-        color: #86bdf5;
-    }
-}
-
-@media screen {
-    :root[data-theme="dark"] .ed-badge-published {
-        color: #8ee068;
-    }
-    :root[data-theme="dark"] .ed-badge-draft {
-        color: #ffad5c;
-    }
-    :root[data-theme="dark"] .ed-badge-ready {
+    .ed-badge-ready {
         color: #86bdf5;
     }
 }
@@ -1084,13 +1049,7 @@ body.editor-app.is-remote-locked .ed-shell {
 }
 
 @media screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .ed-admin-badge {
-        background: rgba(107, 201, 114, 0.14);
-    }
-}
-
-@media screen {
-    :root[data-theme="dark"] .ed-admin-badge {
+    .ed-admin-badge {
         background: rgba(107, 201, 114, 0.14);
     }
 }

@@ -101,8 +101,7 @@ test('article pages expose print-to-PDF with an A4 content-only layout', () => {
     assert.match(script, /button\.hidden\s*=\s*false/);
     assert.match(postHeaderTemplate, /data-download-pdf/);
     assert.doesNotMatch(postHeaderTemplate, />下载 PDF<\/button>/);
-    assert.match(styles, /\.download-pdf-btn\s*\{[\s\S]*margin-left:\s*auto/s);
-    assert.match(styles, /\.download-pdf-btn\s*\{[\s\S]*flex:\s*0 0 22px/s);
+    assert.match(styles, /\.post-actions\s*\{[^}]*margin-left:\s*auto/);
     assert.match(styles, /\.download-pdf-btn\s*\{[\s\S]*background-image:\s*url/s);
     assert.match(styles, /\.download-pdf-btn[\s\S]*display:\s*none !important/s);
     assert.match(styles, /\.post-date-badge\s*\{[\s\S]*display:\s*none/s);
@@ -129,7 +128,7 @@ test('motion system defines unified curves, screen-scoped dark mode, reduced-mot
     assert.match(styles, /--ease-spring:/);
     assert.match(styles, /--dur-micro:/);
     assert.match(styles, /@media screen and \(prefers-color-scheme: dark\)/);
-    assert.match(styles, /@media screen\s*\{\s*:root\[data-theme="dark"\]/s);
+    assert.doesNotMatch(styles, /\[data-theme=/);
     assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
     assert.doesNotMatch(styles, /transition:\s*all\b/);
     assert.doesNotMatch(styles, /\.recent-posts a:hover\s*\{[^}]*padding-left:/s);
@@ -217,6 +216,11 @@ test('build-site prerenders full post safely, preserving body, entities, externa
     assert.doesNotMatch(out, /width="50%"[^>]*height=/);
     assert.match(out, /styles\.css\?v=def456/);
     assert.match(out, /script\.js\?v=abc123/);
+
+    const $post = cheerio.load(out);
+    const editLink = $post('.post-meta a[aria-label="编辑文章"]');
+    assert.equal(editLink.attr('href'), '../edit/?slug=demo');
+    assert.ok(editLink.next().is('[data-download-pdf]'));
 
     const pngHeader = Buffer.alloc(24);
     pngHeader.writeUInt32BE(0x89504E47, 0);
