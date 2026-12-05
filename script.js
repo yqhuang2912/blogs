@@ -2286,11 +2286,11 @@ async function initPostNavigation(rootPrefix) {
     const nextPost = currentIndex < sortedPosts.length - 1 ? sortedPosts[currentIndex + 1] : null;
 
     const prevLink = prevPost
-        ? `<span class="prev-post">上一篇：<a href="${escapeHtml(resolveComponentLink(prevPost.link, rootPrefix))}">${escapeHtml(prevPost.title)}</a></span>`
+        ? `<span class="prev-post"><a href="${escapeHtml(resolveComponentLink(prevPost.link, rootPrefix))}" aria-label="上一篇：${escapeHtml(prevPost.title)}">${escapeHtml(prevPost.title)}</a></span>`
         : '';
 
     const nextLink = nextPost
-        ? `<span class="next-post">下一篇：<a href="${escapeHtml(resolveComponentLink(nextPost.link, rootPrefix))}">${escapeHtml(nextPost.title)}</a></span>`
+        ? `<span class="next-post"><a href="${escapeHtml(resolveComponentLink(nextPost.link, rootPrefix))}" aria-label="下一篇：${escapeHtml(nextPost.title)}">${escapeHtml(nextPost.title)}</a></span>`
         : '';
 
     navComponents.forEach((component) => {

@@ -2436,23 +2436,23 @@ h1.post-title {
 .post-nav .next-post {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    color: var(--ink-muted);
+    gap: 5px;
+    color: var(--link-sidebar);
     transition: transform var(--dur-state) var(--ease-spring);
 }
 
 .post-nav .prev-post::before {
-    content: "\2039";
+    content: "\2190";
     color: var(--ink-subtle);
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1;
     transition: transform var(--dur-state) var(--ease-spring), color var(--dur-micro) var(--ease-standard);
 }
 
 .post-nav .next-post::after {
-    content: "\203A";
+    content: "\2192";
     color: var(--ink-subtle);
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1;
     transition: transform var(--dur-state) var(--ease-spring), color var(--dur-micro) var(--ease-standard);
 }
@@ -2477,6 +2477,10 @@ h1.post-title {
     .post-nav .prev-post,
     .post-nav .next-post {
         display: inline-flex;
+    }
+
+    .post-nav .next-post {
+        align-self: flex-end;
     }
 
     .post-nav .next-post:only-child {

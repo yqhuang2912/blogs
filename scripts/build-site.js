@@ -267,10 +267,10 @@ function renderPostNavigationTemplate(template, currentPost, sortedPosts, rootPr
     const nextHref = nextPost ? resolveComponentLink(nextPost.link, rootPrefix) : '';
 
     const prevLink = prevPost && prevHref
-        ? `<span class="prev-post">上一篇：<a href="${escapeHtml(prevHref)}">${escapeHtml(prevPost.title)}</a></span>`
+        ? `<span class="prev-post"><a href="${escapeHtml(prevHref)}" aria-label="上一篇：${escapeHtml(prevPost.title)}">${escapeHtml(prevPost.title)}</a></span>`
         : '';
     const nextLink = nextPost && nextHref
-        ? `<span class="next-post">下一篇：<a href="${escapeHtml(nextHref)}">${escapeHtml(nextPost.title)}</a></span>`
+        ? `<span class="next-post"><a href="${escapeHtml(nextHref)}" aria-label="下一篇：${escapeHtml(nextPost.title)}">${escapeHtml(nextPost.title)}</a></span>`
         : '';
 
     return template
