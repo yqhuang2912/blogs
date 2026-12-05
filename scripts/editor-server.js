@@ -48,6 +48,7 @@ const MIME_TYPES = {
     '.woff2': 'font/woff2',
 };
 
+const CANONICAL_CATEGORIES = ['计算成像', '人工智能', '工程实践', '数学研究'];
 const RASTER_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 const ALLOWED_IMAGE_MIMES = new Map([
     ['image/png', 'png'],
@@ -514,7 +515,7 @@ function createEditorServer(options = {}) {
                 const entries = await fs.readdir(safeDraftsDir, { withFileTypes: true });
                 const manifestPosts = await readManifestPosts(manifestPath);
                 const postBySlug = new Map(manifestPosts.map((post) => [String(post.slug), post]));
-                const categorySet = new Set();
+                const categorySet = new Set(CANONICAL_CATEGORIES);
                 const tagSet = new Set();
 
                 manifestPosts.forEach((post) => {
@@ -562,9 +563,16 @@ function createEditorServer(options = {}) {
                     return b.mtimeMs - a.mtimeMs;
                 });
 
+                const orderedCategories = [
+                    ...CANONICAL_CATEGORIES,
+                    ...Array.from(categorySet)
+                        .filter((cat) => !CANONICAL_CATEGORIES.includes(cat))
+                        .sort((a, b) => a.localeCompare(b, 'zh-Hans')),
+                ];
+
                 sendJson(res, 200, {
                     drafts,
-                    categories: Array.from(categorySet).sort((a, b) => a.localeCompare(b, 'zh-Hans')),
+                    categories: orderedCategories,
                     tags: Array.from(tagSet).sort((a, b) => a.localeCompare(b, 'zh-Hans')),
                 });
                 return;

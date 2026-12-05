@@ -114,10 +114,18 @@
                         <span>日期</span>
                         <input type="date" id="meta-date">
                     </label>
-                    <label class="ed-field ed-field-grow">
-                        <span>分类（逗号分隔）</span>
-                        <input type="text" id="meta-categories" placeholder="例如：人工智能, 数学研究" autocomplete="off">
-                    </label>
+                    <div class="ed-field ed-field-grow">
+                        <span>分类（可多选）</span>
+                        <div class="ed-cat-dropdown" id="meta-category-dropdown" data-cat-dropdown>
+                            <button type="button" class="ed-cat-trigger" data-cat-trigger aria-haspopup="listbox" aria-expanded="false">
+                                <span class="ed-cat-values" data-cat-values>选择分类…</span>
+                                <svg class="ed-cat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="m6 9 6 6 6-6"></path>
+                                </svg>
+                            </button>
+                            <div class="ed-cat-menu" data-cat-menu role="listbox" aria-multiselectable="true" aria-label="选择文章分类" hidden></div>
+                        </div>
+                    </div>
                     <label class="ed-field ed-field-grow">
                         <span>标签（逗号分隔）</span>
                         <input type="text" id="meta-tags" placeholder="例如：扩散模型, 生成模型" autocomplete="off">
@@ -126,7 +134,6 @@
                         <input type="checkbox" id="meta-is-draft">
                         <span>标记为草稿（draft: true）</span>
                     </label>
-                    <div class="ed-quick-chips" id="quick-category-chips" aria-label="快速添加已有分类"></div>
                 </div>
             </section>
 
@@ -217,10 +224,18 @@
                         <span>日期</span>
                         <input type="date" id="new-date">
                     </label>
-                    <label class="ed-field">
-                        <span>分类（逗号分隔）</span>
-                        <input type="text" id="new-categories" placeholder="人工智能, 数学研究" autocomplete="off">
-                    </label>
+                    <div class="ed-field">
+                        <span>分类（可多选）</span>
+                        <div class="ed-cat-dropdown" id="new-category-dropdown" data-cat-dropdown>
+                            <button type="button" class="ed-cat-trigger" data-cat-trigger aria-haspopup="listbox" aria-expanded="false">
+                                <span class="ed-cat-values" data-cat-values>选择分类…</span>
+                                <svg class="ed-cat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="m6 9 6 6 6-6"></path>
+                                </svg>
+                            </button>
+                            <div class="ed-cat-menu" data-cat-menu role="listbox" aria-multiselectable="true" aria-label="选择文章分类" hidden></div>
+                        </div>
+                    </div>
                 </div>
                 <label class="ed-field">
                     <span>标签（逗号分隔）</span>

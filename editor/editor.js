@@ -1,6 +1,13 @@
 (() => {
     const EDITOR_TOKEN = document.querySelector('meta[name="editor-token"]')?.getAttribute('content') || '';
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const DEFAULT_CATEGORIES = ['计算成像', '人工智能', '工程实践', '数学研究'];
+    const CATEGORY_ICONS = {
+        '计算成像': '/icons/ct-scan.png',
+        '人工智能': '/icons/technology.png',
+        '工程实践': '/icons/implementation.png',
+        '数学研究': '/icons/algorithm.png',
+    };
 
     const PRISM_RESOURCES = {
         core: {
@@ -55,10 +62,9 @@
         metaToggleBtn: document.getElementById('meta-toggle-btn'),
         metaFields: document.getElementById('meta-fields'),
         metaDate: document.getElementById('meta-date'),
-        metaCategories: document.getElementById('meta-categories'),
+        metaCategoryDropdownEl: document.getElementById('meta-category-dropdown'),
         metaTags: document.getElementById('meta-tags'),
         metaIsDraft: document.getElementById('meta-is-draft'),
-        quickCategoryChips: document.getElementById('quick-category-chips'),
         textarea: document.getElementById('markdown-input'),
         dropOverlay: document.getElementById('drop-overlay'),
         resizer: document.getElementById('pane-resizer'),
@@ -80,7 +86,7 @@
         newTitle: document.getElementById('new-title'),
         newSlug: document.getElementById('new-slug'),
         newDate: document.getElementById('new-date'),
-        newCategories: document.getElementById('new-categories'),
+        newCategoryDropdownEl: document.getElementById('new-category-dropdown'),
         newTags: document.getElementById('new-tags'),
         newDraftError: document.getElementById('new-draft-error'),
         confirmModal: document.getElementById('confirm-modal'),
@@ -166,6 +172,11 @@
                 return;
             }
             if (event.key === 'Escape') {
+                if (openCategoryDropdowns.size > 0) {
+                    event.preventDefault();
+                    openCategoryDropdowns.forEach((dd) => dd.close({ restoreFocus: true }));
+                    return;
+                }
                 event.preventDefault();
                 onDismiss();
                 return;
@@ -237,11 +248,157 @@
             .filter(Boolean);
     }
 
+    let metaCategoryDropdown = null;
+    let newCategoryDropdown = null;
+    const openCategoryDropdowns = new Set();
+
+    function createCategoryDropdown(rootEl, { onChange = () => {} } = {}) {
+        const trigger = rootEl.querySelector('[data-cat-trigger]');
+        const valuesEl = rootEl.querySelector('[data-cat-values]');
+        const menu = rootEl.querySelector('[data-cat-menu]');
+        let available = DEFAULT_CATEGORIES.slice();
+        let selected = [];
+        let isOpen = false;
+
+        const renderTrigger = () => {
+            valuesEl.innerHTML = '';
+            if (!selected.length) {
+                const ph = document.createElement('span');
+                ph.className = 'ed-cat-placeholder';
+                ph.textContent = '选择分类…';
+                valuesEl.appendChild(ph);
+                return;
+            }
+            selected.forEach((cat) => {
+                const pill = document.createElement('span');
+                pill.className = 'ed-cat-pill';
+                const iconSrc = CATEGORY_ICONS[cat];
+                if (iconSrc) {
+                    const img = document.createElement('img');
+                    img.src = iconSrc;
+                    img.alt = '';
+                    pill.appendChild(img);
+                }
+                const txt = document.createElement('span');
+                txt.textContent = cat;
+                pill.appendChild(txt);
+                valuesEl.appendChild(pill);
+            });
+        };
+
+        const renderMenu = () => {
+            menu.innerHTML = '';
+            const options = [...new Set([...available, ...selected])];
+            options.forEach((cat) => {
+                const opt = document.createElement('button');
+                opt.type = 'button';
+                opt.className = 'ed-cat-option';
+                opt.setAttribute('role', 'option');
+                const isSelected = selected.includes(cat);
+                opt.setAttribute('aria-selected', String(isSelected));
+                opt.dataset.category = cat;
+
+                const main = document.createElement('span');
+                main.className = 'ed-cat-option-main';
+                const iconSrc = CATEGORY_ICONS[cat];
+                if (iconSrc) {
+                    const img = document.createElement('img');
+                    img.src = iconSrc;
+                    img.alt = '';
+                    main.appendChild(img);
+                }
+                const label = document.createElement('span');
+                label.textContent = cat;
+                main.appendChild(label);
+                opt.appendChild(main);
+
+                const check = document.createElement('span');
+                check.className = 'ed-cat-check';
+                check.setAttribute('aria-hidden', 'true');
+                check.textContent = '✓';
+                opt.appendChild(check);
+
+                opt.addEventListener('click', () => {
+                    if (selected.includes(cat)) {
+                        selected = selected.filter((item) => item !== cat);
+                    } else {
+                        selected = [...selected, cat];
+                    }
+                    renderTrigger();
+                    renderMenu();
+                    onChange(selected.slice());
+                });
+                menu.appendChild(opt);
+            });
+        };
+
+        const close = ({ restoreFocus = false } = {}) => {
+            if (!isOpen) {
+                return;
+            }
+            isOpen = false;
+            rootEl.classList.remove('is-open');
+            trigger.setAttribute('aria-expanded', 'false');
+            menu.setAttribute('hidden', '');
+            openCategoryDropdowns.delete(api);
+            if (restoreFocus) {
+                trigger.focus();
+            }
+        };
+
+        const open = () => {
+            openCategoryDropdowns.forEach((other) => {
+                if (other !== api) {
+                    other.close();
+                }
+            });
+            isOpen = true;
+            renderMenu();
+            rootEl.classList.add('is-open');
+            trigger.setAttribute('aria-expanded', 'true');
+            menu.removeAttribute('hidden');
+            openCategoryDropdowns.add(api);
+        };
+
+        trigger.addEventListener('click', () => {
+            if (isOpen) {
+                close();
+            } else {
+                open();
+            }
+        });
+
+        document.addEventListener('click', (event) => {
+            if (isOpen && !rootEl.contains(event.target)) {
+                close();
+            }
+        });
+
+        const api = {
+            isOpen: () => isOpen,
+            close,
+            setOptions(list) {
+                const next = Array.isArray(list) && list.length ? list : DEFAULT_CATEGORIES;
+                available = [...new Set([...DEFAULT_CATEGORIES, ...next])];
+                renderMenu();
+            },
+            setValues(list) {
+                selected = Array.isArray(list) ? list.filter(Boolean) : [];
+                renderTrigger();
+                renderMenu();
+            },
+            getValues() {
+                return selected.slice();
+            },
+        };
+
+        renderTrigger();
+        renderMenu();
+        return api;
+    }
+
     function getCurrentCategories() {
-        if (!state.categoriesEdited && Array.isArray(state.activeDraft?.categories)) {
-            return state.activeDraft.categories.slice();
-        }
-        return parseCommaList(els.metaCategories.value);
+        return metaCategoryDropdown ? metaCategoryDropdown.getValues() : [];
     }
 
     function getCurrentTags() {
@@ -343,41 +500,19 @@
         });
     }
 
-    function renderQuickCategoryChips() {
-        els.quickCategoryChips.innerHTML = '';
-        if (!state.knownCategories.length) {
-            return;
-        }
-        const label = document.createElement('span');
-        label.className = 'ed-chip-label';
-        label.textContent = '常用分类：';
-        els.quickCategoryChips.appendChild(label);
-
-        state.knownCategories.forEach((cat) => {
-            const chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'ed-chip';
-            chip.textContent = `+ ${cat}`;
-            chip.addEventListener('click', () => {
-                const current = getCurrentCategories();
-                if (!current.includes(cat)) {
-                    current.push(cat);
-                    state.categoriesEdited = true;
-                    els.metaCategories.value = current.join(', ');
-                    handleEditorChanged();
-                }
-            });
-            els.quickCategoryChips.appendChild(chip);
-        });
+    function syncCategoryDropdownOptions() {
+        const list = state.knownCategories.length ? state.knownCategories : DEFAULT_CATEGORIES;
+        metaCategoryDropdown?.setOptions(list);
+        newCategoryDropdown?.setOptions(list);
     }
 
     async function loadDraftList() {
         const data = await apiFetch('/api/drafts');
         state.drafts = Array.isArray(data.drafts) ? data.drafts : [];
-        state.knownCategories = Array.isArray(data.categories) ? data.categories : [];
+        state.knownCategories = Array.isArray(data.categories) ? data.categories : DEFAULT_CATEGORIES.slice();
         state.knownTags = Array.isArray(data.tags) ? data.tags : [];
         renderDraftList();
-        renderQuickCategoryChips();
+        syncCategoryDropdownOptions();
     }
 
     function updatePreviewHeader(readingMinutes = null) {
@@ -661,7 +796,7 @@
 
             els.metaTitle.value = doc.title || '';
             els.metaDate.value = doc.createdAt || '';
-            els.metaCategories.value = (doc.categories || []).join(', ');
+            metaCategoryDropdown?.setValues(doc.categories || []);
             els.metaTags.value = (doc.tags || []).join(', ');
             els.metaIsDraft.checked = Boolean(doc.isDraft);
             els.textarea.value = doc.body || '';
@@ -1035,10 +1170,14 @@
             }
         });
 
-        els.metaCategories.addEventListener('input', () => {
-            state.categoriesEdited = true;
-            handleEditorChanged();
+        metaCategoryDropdown = createCategoryDropdown(els.metaCategoryDropdownEl, {
+            onChange: () => {
+                state.categoriesEdited = true;
+                handleEditorChanged();
+            },
         });
+        newCategoryDropdown = createCategoryDropdown(els.newCategoryDropdownEl);
+
         els.metaTags.addEventListener('input', () => {
             state.tagsEdited = true;
             handleEditorChanged();
@@ -1156,8 +1295,13 @@
         els.saveBtn.addEventListener('click', () => saveCurrentDraft());
         els.publishBtn.addEventListener('click', () => publishCurrentDraft(false));
 
-        // 全局快捷键（模态弹窗打开时屏蔽，避免误触发后台保存或切换侧栏）
+        // 全局快捷键（模态弹窗打开时屏蔽，Escape 优先收起分类下拉菜单）
         document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && openCategoryDropdowns.size > 0 && !state.activeModal) {
+                event.preventDefault();
+                openCategoryDropdowns.forEach((dd) => dd.close({ restoreFocus: true }));
+                return;
+            }
             if (state.activeModal) {
                 return;
             }
@@ -1174,6 +1318,7 @@
         let slugManuallyEdited = false;
         let releaseNewDraftTrap = () => {};
         const closeNewDraftModal = () => {
+            newCategoryDropdown?.close();
             releaseNewDraftTrap();
             releaseNewDraftTrap = () => {};
         };
@@ -1187,6 +1332,7 @@
             }
             slugManuallyEdited = false;
             els.newDraftForm.reset();
+            newCategoryDropdown?.setValues([]);
             els.newDate.value = new Date().toISOString().slice(0, 10);
             els.newDraftError.setAttribute('hidden', '');
             releaseNewDraftTrap = openModalWithFocusTrap(els.newDraftModal, els.newTitle, closeNewDraftModal);
@@ -1212,7 +1358,7 @@
                         title: els.newTitle.value.trim(),
                         slug: els.newSlug.value.trim(),
                         createdAt: els.newDate.value,
-                        categories: parseCommaList(els.newCategories.value),
+                        categories: newCategoryDropdown ? newCategoryDropdown.getValues() : [],
                         tags: parseCommaList(els.newTags.value),
                     }),
                 });
