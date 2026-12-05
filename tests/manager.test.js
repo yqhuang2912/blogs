@@ -5,8 +5,11 @@ const {
     buildDeleteArgs,
     buildDraftTemplate,
     buildUpdateArgs,
+    flipDraftFlagInContent,
     normalizeDraftSlug,
     parseCommaList,
+    parseSafeFrontMatter,
+    suggestSlugFromTitle,
 } = require('../scripts/manage-posts');
 
 test('create arguments omit empty optional values', () => {
@@ -57,4 +60,24 @@ test('draft templates are unpublished and preserve taxonomy values', () => {
 
 test('Chinese and English commas both split taxonomy input', () => {
     assert.deepEqual(parseCommaList('人工智能，数学, 生成模型'), ['人工智能', '数学', '生成模型']);
+});
+
+test('English titles produce clean suggested slugs while pure Chinese returns empty', () => {
+    assert.equal(suggestSlugFromTitle('LLM from scratch (1): Tokenizer'), 'llm-from-scratch-1-tokenizer');
+    assert.equal(suggestSlugFromTitle('扩散模型推导'), '');
+});
+
+test('draft front matter parser blocks executable JS engines and handles plain YAML safely', () => {
+    const safe = parseSafeFrontMatter('---\ntitle: "Hello"\ndraft: true\n---\nBody');
+    assert.equal(safe.data.title, 'Hello');
+    assert.equal(safe.data.draft, true);
+    assert.throws(() => parseSafeFrontMatter('---js\n{ title: process.exit(1) }\n---\n'), /不支持|执行/);
+    assert.throws(() => parseSafeFrontMatter('---javascript\n{ title: 1 }\n---\n'), /不支持|执行/);
+});
+
+test('flipDraftFlagInContent only modifies top-level front matter and preserves body examples and comments', () => {
+    const input = '---\ntitle: "Demo"\ndraft: true # review\n---\n\n```yaml\ndraft: true\n```\n';
+    const updated = flipDraftFlagInContent(input);
+    assert.match(updated, /^---\ntitle: "Demo"\ndraft: false # review\n---/);
+    assert.match(updated, /```yaml\ndraft: true\n```/);
 });

@@ -109,8 +109,8 @@ test('article pages expose print-to-PDF with an A4 content-only layout', () => {
 test('all-posts actions clear every index filter atomically', () => {
     assert.match(script, /function resetIndexQueryParams/);
     assert.match(script, /\['category', 'tag', 'search', 'page'\]/);
-    assert.match(script, /if \(isAll\) \{\s*window\.location\.assign\(targetUrl\)/);
-    assert.match(script, /if \(!value\) \{\s*window\.location\.assign\(targetUrl\)/);
+    assert.match(script, /if \(isAll\) \{\s*resetIndexQueryParams\(\{ push: true \}\)/);
+    assert.match(script, /if \(!value\) \{\s*resetIndexQueryParams\(\{ push: true \}\)/);
     assert.match(script, /!activeNormalized && !getTagFilter\(\) && !getSearchQuery\(\)/);
 });
 
@@ -119,4 +119,30 @@ test('stale asynchronous index renders cannot overwrite the latest filter state'
     assert.match(script, /const renderVersion = \+\+indexRenderVersion/);
     assert.match(script, /renderVersion === indexRenderVersion/);
     assert.match(script, /if \(!isCurrentRender\(\)\) \{\s*return;/);
+});
+
+test('motion system defines unified curves, screen-scoped dark mode, reduced-motion, and GPU-only transitions', () => {
+    assert.match(styles, /--ease-spring:/);
+    assert.match(styles, /--dur-micro:/);
+    assert.match(styles, /@media screen and \(prefers-color-scheme: dark\)/);
+    assert.match(styles, /@media screen\s*\{\s*:root\[data-theme="dark"\]/s);
+    assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
+    assert.doesNotMatch(styles, /transition:\s*all\b/);
+    assert.doesNotMatch(styles, /\.recent-posts a:hover\s*\{[^}]*padding-left:/s);
+    assert.doesNotMatch(styles, /\.cat-nav-indicator\.is-animated\s*\{[^}]*width\s/s);
+    assert.doesNotMatch(styles, /@keyframes skeletonPulse[\s\S]*background-position/);
+});
+
+test('interactive controls are reversible, history-aware, IME-safe, and non-interactive when hidden', () => {
+    assert.match(script, /addEventListener\('popstate'/);
+    assert.match(script, /addEventListener\('compositionstart'/);
+    assert.match(script, /function cancelPendingLiveSearch/);
+    assert.match(script, /function extractCleanCodeText/);
+    assert.match(script, /backToTop\.tabIndex = shouldShow \? 0 : -1/);
+    assert.match(script, /drawer\.addEventListener\('touchmove'/);
+    assert.match(styles, /\.back-to-top\s*\{[\s\S]*pointer-events:\s*none/s);
+    assert.match(styles, /\.page-num\.active/);
+    assert.match(styles, /\.cat-nav-indicator/);
+    assert.match(styles, /\.reading-progress/);
+    assert.match(styles, /\.filter-chip-label\s*\{[\s\S]*text-overflow:\s*ellipsis/s);
 });

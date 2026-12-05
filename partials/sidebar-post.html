@@ -1,17 +1,35 @@
 <aside class="sidebar single-sidebar">
     <div class="sidebar-section toc" hidden>
         <h3>内容速览</h3>
-        <ul class="toc-list"></ul>
+        <div class="toc-list-wrap">
+            <span class="toc-indicator" aria-hidden="true"></span>
+            <ul class="toc-list"></ul>
+        </div>
     </div>
 
     <div class="sidebar-section search" data-search-section>
-        <h3>智能搜索</h3>
+        <div class="sidebar-section-header">
+            <h3>搜索文章</h3>
+            <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        </div>
         <div class="search-box">
             <label class="visually-hidden" for="post-search-input">搜索文章</label>
-            <input id="post-search-input" type="search" placeholder="请输入关键词" data-search-input>
-            <button type="button" data-search-button aria-label="搜索">🔍</button>
+            <div class="search-input-wrap">
+                <input id="post-search-input" type="search" placeholder="搜索标题、分类、标签或摘要" autocomplete="off" data-search-input>
+                <button type="button" class="search-clear-btn" data-search-clear aria-label="清空搜索" hidden>
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                        <path d="M18 6 6 18M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+            <button type="button" class="search-submit-btn" data-search-button aria-label="搜索">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"></circle>
+                    <path d="m20 20-3.5-3.5"></path>
+                </svg>
+            </button>
         </div>
-        <!-- <p class="search-status" data-search-status hidden></p> -->
+        <p class="search-status" data-search-status aria-live="polite" hidden></p>
     </div>
 
     <div class="sidebar-section tags" data-tag-section>
@@ -24,7 +42,7 @@
     <div class="sidebar-section random">
         <h3>最新文章</h3>
         <ul class="recent-posts" data-recent-posts>
-            <li><a href="#">加载中...</a></li>
+            <li><span class="list-loading">加载中...</span></li>
         </ul>
     </div>
 </aside>

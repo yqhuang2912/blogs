@@ -31,10 +31,22 @@
 
         <main class="main-content">
             <div class="wrapper">
+                <div class="active-filters" data-active-filters aria-live="polite" hidden></div>
                 <section class="post-list" data-post-list>
-                    <p class="post-list-placeholder">正在加载文章...</p>
+                    <div class="post-list-skeleton" aria-label="正在加载文章" role="status">
+                        <div class="skeleton-card">
+                            <div class="skeleton-header"></div>
+                            <div class="skeleton-line"></div>
+                            <div class="skeleton-line short"></div>
+                        </div>
+                        <div class="skeleton-card">
+                            <div class="skeleton-header"></div>
+                            <div class="skeleton-line"></div>
+                            <div class="skeleton-line short"></div>
+                        </div>
+                    </div>
                 </section>
-                <nav class="pagination" data-pagination hidden></nav>
+                <nav class="pagination" data-pagination aria-label="文章分页" hidden></nav>
             </div>
 
             <div data-include="partials/sidebar-home.html"></div>

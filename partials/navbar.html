@@ -1,10 +1,19 @@
 <div class="top-bar">
     <div class="top-bar-container">
         <span class="slogan">慢下来，想明白</span>
-        <nav class="top-nav" aria-label="外部链接">
-            <a href="{{ROOT}}index.html">Home</a>
-            <a href="https://scholar.google.com/citations?user=VmxnkI8AAAAJ&hl">Google Scholar</a>
-            <a href="https://github.com/yqhuang2912">GitHub</a>
+        <nav class="top-nav" aria-label="站点与外部链接">
+            <a href="{{ROOT}}index.html" data-home-link>首页</a>
+            <a href="https://scholar.google.com/citations?user=VmxnkI8AAAAJ&hl" target="_blank" rel="noopener noreferrer">Google Scholar</a>
+            <a href="https://github.com/yqhuang2912" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <button type="button" class="theme-toggle" data-theme-toggle aria-label="切换深色外观" title="切换外观">
+                <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+                </svg>
+                <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+            </button>
         </nav>
     </div>
 </div>
@@ -12,15 +21,34 @@
 <header class="main-header">
     <div class="header-container">
         <div class="logo-section">
-            <img class="logo-img" src="{{ROOT}}icons/logo.png" alt="慢变量"
-                onerror="this.onerror=null;this.src='{{ROOT}}icons/generative.png'">
+            <a class="logo-link" href="{{ROOT}}index.html" data-home-link aria-label="慢变量首页">
+                <img class="logo-img" src="{{ROOT}}icons/logo.png" alt="慢变量"
+                    onerror="this.onerror=null;this.src='{{ROOT}}icons/deceleration.png'">
+            </a>
         </div>
         <nav class="header-cat-nav" data-category-nav aria-label="文章分类">
             <a href="#" class="cat-item" data-category-placeholder><img class="icon-img" src="{{ROOT}}icons/all.png"
                     alt="加载分类"><span class="label">加载分类...</span></a>
         </nav>
-        <button type="button" class="mobile-menu-btn" data-mobile-menu aria-label="打开菜单"
-            aria-controls="mobile-drawer" aria-expanded="false">☰</button>
+        <div class="mobile-header-actions">
+            <button type="button" class="theme-toggle mobile-theme-toggle" data-theme-toggle aria-label="切换深色外观" title="切换外观">
+                <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+                </svg>
+                <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+            </button>
+            <button type="button" class="mobile-menu-btn" data-mobile-menu aria-label="打开菜单"
+                aria-controls="mobile-drawer" aria-expanded="false">
+                <span class="menu-bars" aria-hidden="true">
+                    <span class="menu-bar"></span>
+                    <span class="menu-bar"></span>
+                    <span class="menu-bar"></span>
+                </span>
+            </button>
+        </div>
     </div>
 </header>
 
@@ -28,36 +56,63 @@
     tabindex="-1" hidden>
     <div class="drawer-header">
         <div class="drawer-title" id="mobile-drawer-title">慢变量</div>
-        <button type="button" class="drawer-close" data-drawer-close aria-label="关闭菜单">×</button>
+        <button type="button" class="drawer-close" data-drawer-close aria-label="关闭菜单">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12"></path>
+            </svg>
+        </button>
     </div>
     <div class="drawer-content">
-        <div class="drawer-section search" data-search-section>
-            <h3>搜索</h3>
-            <div class="search-box">
-                <label class="visually-hidden" for="drawer-search-input">搜索文章</label>
-                <input id="drawer-search-input" type="search" placeholder="请输入关键词" data-search-input>
-                <button type="button" data-search-button aria-label="搜索">🔍</button>
-            </div>
+        <div class="drawer-section drawer-toc" data-drawer-toc hidden>
+            <h3>本文目录</h3>
+            <ul class="toc-list" data-drawer-toc-list></ul>
         </div>
 
-        <div class="drawer-section menu">
-            <h3>菜单</h3>
-            <ul class="drawer-menu">
-                <li><a href="{{ROOT}}index.html">首页</a></li>
-                <li><a href="https://scholar.google.com/citations?user=VmxnkI8AAAAJ&hl">Google Scholar</a></li>
-                <li><a href="https://github.com/yqhuang2912">GitHub</a></li>
-            </ul>
+        <div class="drawer-section search" data-search-section>
+            <h3>搜索文章</h3>
+            <div class="search-box">
+                <label class="visually-hidden" for="drawer-search-input">搜索文章</label>
+                <div class="search-input-wrap">
+                    <input id="drawer-search-input" type="search" placeholder="搜索标题、分类、标签或摘要" autocomplete="off" data-search-input>
+                    <button type="button" class="search-clear-btn" data-search-clear aria-label="清空搜索" hidden>
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                            <path d="M18 6 6 18M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+                <button type="button" class="search-submit-btn" data-search-button aria-label="搜索">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"></circle>
+                        <path d="m20 20-3.5-3.5"></path>
+                    </svg>
+                </button>
+            </div>
+            <p class="search-status" data-search-status aria-live="polite" hidden></p>
         </div>
 
         <div class="drawer-section categories">
-            <h3>分类</h3>
+            <h3>文章分类</h3>
             <ul class="drawer-list" data-category-list></ul>
+        </div>
+
+        <div class="drawer-section drawer-tags" data-tag-section>
+            <h3>热门标签</h3>
+            <div class="tag-cloud" data-tag-cloud></div>
         </div>
 
         <div class="drawer-section recent">
             <h3>最新文章</h3>
             <ul class="recent-posts" data-recent-posts>
-                <li><a href="#">加载中...</a></li>
+                <li><span class="list-loading">加载中...</span></li>
+            </ul>
+        </div>
+
+        <div class="drawer-section menu">
+            <h3>导航</h3>
+            <ul class="drawer-menu">
+                <li><a href="{{ROOT}}index.html" data-home-link>首页</a></li>
+                <li><a href="https://scholar.google.com/citations?user=VmxnkI8AAAAJ&hl" target="_blank" rel="noopener noreferrer">Google Scholar</a></li>
+                <li><a href="https://github.com/yqhuang2912" target="_blank" rel="noopener noreferrer">GitHub</a></li>
             </ul>
         </div>
     </div>

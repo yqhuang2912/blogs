@@ -5,6 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { createInterface } = require('readline/promises');
 const { stdin, stdout } = require('process');
+const matter = require('gray-matter');
 
 const ROOT = path.resolve(__dirname, '..');
 const DRAFTS_DIR = path.join(ROOT, 'drafts');
@@ -12,6 +13,12 @@ const MANIFEST_PATH = path.join(ROOT, 'posts', 'manifest.json');
 const POST_CLI = path.join(ROOT, 'scripts', 'create-post-from-markdown.js');
 const MANIFEST_CLI = path.join(ROOT, 'scripts', 'generate-post-manifest.js');
 const CHECK_CLI = path.join(ROOT, 'scripts', 'check-site.js');
+const YAML_FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const DISABLED_ENGINE = {
+    parse() {
+        throw new Error('不允许执行脚本类型的 front matter');
+    },
+};
 
 function printHelp() {
     console.log(`文章管理器
@@ -60,6 +67,119 @@ async function listMarkdownFiles(directory = DRAFTS_DIR) {
     return files.sort((a, b) => a.localeCompare(b, 'zh-Hans'));
 }
 
+function parseSafeFrontMatter(raw) {
+    const text = String(raw ?? '');
+    if (text.startsWith('---')) {
+        const firstLineEnd = text.indexOf('\n');
+        const firstLine = (firstLineEnd === -1 ? text : text.slice(0, firstLineEnd)).replace(/\r$/, '').trim();
+        if (firstLine !== '---') {
+            throw new Error(`不支持的 front matter 语言标识：${firstLine}`);
+        }
+    }
+    const match = text.match(YAML_FRONTMATTER_RE);
+    if (!match) {
+        return { data: {}, hasFrontMatter: false };
+    }
+    const parsed = matter(match[0], {
+        language: 'yaml',
+        engines: {
+            js: DISABLED_ENGINE,
+            javascript: DISABLED_ENGINE,
+            coffee: DISABLED_ENGINE,
+            coffeescript: DISABLED_ENGINE,
+        },
+    });
+    return {
+        data: parsed.data && typeof parsed.data === 'object' ? parsed.data : {},
+        hasFrontMatter: true,
+    };
+}
+
+function flipDraftFlagInContent(raw) {
+    const text = String(raw ?? '');
+    const match = text.match(YAML_FRONTMATTER_RE);
+    if (!match) {
+        return null;
+    }
+    const fullHeader = match[0];
+    const headerBody = match[1];
+    let replaced = false;
+    const updatedBody = headerBody.replace(
+        /^(draft:[ \t]*)true([ \t]*(?:#.*)?)$/m,
+        (_, prefix, suffix) => {
+            replaced = true;
+            return `${prefix}false${suffix}`;
+        },
+    );
+    if (!replaced) {
+        return null;
+    }
+    const updatedHeader = fullHeader.replace(headerBody, updatedBody);
+    const updated = updatedHeader + text.slice(fullHeader.length);
+    const verified = parseSafeFrontMatter(updated);
+    if (verified.data.draft !== false) {
+        return null;
+    }
+    return updated;
+}
+
+async function inspectDraft(filePath, publishedSlugs = new Set()) {
+    const relativePath = path.relative(ROOT, filePath).replace(/\\/g, '/');
+    const baseSlug = path.basename(filePath, '.md');
+    try {
+        const raw = await fs.readFile(filePath, 'utf8');
+        const { data } = parseSafeFrontMatter(raw);
+        const slug = String(data.slug || baseSlug).trim();
+        const isDraft = data.draft === true;
+        const isPublished = publishedSlugs.has(slug) || publishedSlugs.has(baseSlug);
+        const status = isPublished ? '已发布' : (isDraft ? '草稿' : '可发布');
+        const priority = status === '可发布' ? 0 : (status === '草稿' ? 1 : 2);
+        return {
+            filePath,
+            relativePath,
+            title: String(data.title || baseSlug).trim(),
+            slug,
+            createdAt: data.createdAt || data.date || '',
+            isDraft,
+            isPublished,
+            status,
+            priority,
+            error: null,
+        };
+    } catch (error) {
+        return {
+            filePath,
+            relativePath,
+            title: baseSlug,
+            slug: baseSlug,
+            createdAt: '',
+            isDraft: false,
+            isPublished: false,
+            status: '格式异常',
+            priority: 3,
+            error: error.message || String(error),
+        };
+    }
+}
+
+async function withDraftReady(draft, shouldFlipDraft, action) {
+    if (!shouldFlipDraft) {
+        return action();
+    }
+    const original = await fs.readFile(draft.filePath, 'utf8');
+    const updated = flipDraftFlagInContent(original);
+    if (!updated) {
+        throw new Error(`未能在 ${draft.relativePath} 的顶层 front matter 中找到可修改的 draft: true 字段，请手动检查。`);
+    }
+    await fs.writeFile(draft.filePath, updated, 'utf8');
+    try {
+        return await action();
+    } catch (error) {
+        await fs.writeFile(draft.filePath, original, 'utf8');
+        throw error;
+    }
+}
+
 async function askChoice(rl, question, items) {
     if (!items.length) {
         throw new Error('没有可供选择的项目。');
@@ -78,6 +198,15 @@ async function askChoice(rl, question, items) {
     }
 }
 
+async function askConfirm(rl, question, defaultYes = true) {
+    const suffix = defaultYes ? '(Y/n)' : '(y/N)';
+    const answer = (await rl.question(`${question} ${suffix}：`)).trim().toLowerCase();
+    if (!answer) {
+        return defaultYes;
+    }
+    return answer === 'y' || answer === 'yes';
+}
+
 function appendOption(args, flag, value) {
     const normalized = String(value ?? '').trim();
     if (normalized) {
@@ -91,6 +220,14 @@ function normalizeDraftSlug(value) {
         throw new Error('slug 只能包含小写字母、数字、连字符和下划线。');
     }
     return slug;
+}
+
+function suggestSlugFromTitle(title) {
+    const raw = String(title ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(raw) ? raw : '';
 }
 
 function todayLocal() {
@@ -167,20 +304,34 @@ async function runPostCommand(args) {
     console.log('✅ 文章操作和站点检查均已完成。');
 }
 
-async function chooseDraft(rl, preferredSlug = '') {
+async function chooseDraft(rl, { preferredSlug = '', publishedSlugs = new Set() } = {}) {
     const files = await listMarkdownFiles();
     const preferred = preferredSlug
         ? files.find((file) => path.basename(file, '.md') === preferredSlug)
         : null;
     if (preferred) {
-        const usePreferred = (await rl.question(`找到源稿 drafts/${path.basename(preferred)}，使用它？(Y/n)：`)).trim().toLowerCase();
-        if (!usePreferred || usePreferred === 'y' || usePreferred === 'yes') {
-            return preferred;
+        if (await askConfirm(rl, `找到匹配源稿 drafts/${path.basename(preferred)}，直接使用？`, true)) {
+            const inspectedPreferred = await inspectDraft(preferred, publishedSlugs);
+            if (inspectedPreferred.error) {
+                throw new Error(`源稿 ${inspectedPreferred.relativePath} front matter 异常：${inspectedPreferred.error}`);
+            }
+            return inspectedPreferred;
         }
     }
-    return askChoice(rl, '请选择 Markdown 源稿', files.map((file) => ({
-        label: path.relative(ROOT, file).replace(/\\/g, '/'),
-        value: file,
+    const inspected = (await Promise.all(files.map((file) => inspectDraft(file, publishedSlugs))))
+        .sort((a, b) => a.priority - b.priority || a.relativePath.localeCompare(b.relativePath, 'zh-Hans'));
+
+    const broken = inspected.filter((item) => item.error);
+    if (broken.length) {
+        console.log('\n⚠️ 以下草稿 front matter 存在异常，已跳过选择：');
+        broken.forEach((item) => console.log(`- ${item.relativePath}: ${item.error}`));
+        console.log('');
+    }
+
+    const valid = inspected.filter((item) => !item.error);
+    return askChoice(rl, '请选择 Markdown 源稿', valid.map((item) => ({
+        label: `[${item.status}] ${item.relativePath} — ${item.title}`,
+        value: item,
     })));
 }
 
@@ -190,9 +341,13 @@ async function createDraft(rl) {
         throw new Error('文章标题不能为空。');
     }
 
+    const suggestedSlug = suggestSlugFromTitle(title);
     let slug;
     while (!slug) {
-        const answer = await rl.question('slug（小写英文、数字、- 或 _）：');
+        const prompt = suggestedSlug
+            ? `slug（直接回车使用 ${suggestedSlug}）：`
+            : 'slug（小写英文、数字、- 或 _）：';
+        const answer = (await rl.question(prompt)).trim() || suggestedSlug;
         try {
             slug = normalizeDraftSlug(answer);
         } catch (error) {
@@ -219,29 +374,70 @@ async function createDraft(rl) {
     await fs.writeFile(target, template, { encoding: 'utf8', flag: 'wx' });
 
     console.log(`\n✅ 已创建 drafts/${slug}.md`);
-    console.log('请编辑正文；完成后把 front matter 中的 draft: true 改为 draft: false，再运行 npm run post 发布。');
+    console.log('编辑完成后运行 npm run post 选择“发布已有草稿”，系统会自动完成校验与清单更新。');
 }
 
-async function createPost(rl) {
-    const source = await chooseDraft(rl);
-    if (!source) return;
-    const slug = await rl.question('slug（留空则自动推导）：');
-    const id = await rl.question('文章 ID（留空则自动生成）：');
-    const title = await rl.question('覆盖标题（留空使用 front matter）：');
-    await runPostCommand(buildCreateArgs(path.relative(ROOT, source), { slug, id, title }));
+async function createPost(rl, posts) {
+    const publishedSlugs = new Set((posts || []).map((post) => post.slug));
+    const draft = await chooseDraft(rl, { publishedSlugs });
+    if (!draft) return;
+
+    let shouldFlipDraft = false;
+    if (draft.isDraft) {
+        shouldFlipDraft = await askConfirm(
+            rl,
+            `${draft.relativePath} 目前标记为 draft: true，发布时自动改为 draft: false？`,
+            true,
+        );
+        if (!shouldFlipDraft) {
+            console.log('已取消发布。');
+            return;
+        }
+    }
+
+    console.log(`\n准备发布：《${draft.title}》 (slug: ${draft.slug}${draft.createdAt ? `, 日期: ${draft.createdAt}` : ''})`);
+    const useDefaults = await askConfirm(rl, '按以上信息直接发布？（输入 n 可自定义参数）', true);
+    let overrides = {};
+    if (!useDefaults) {
+        const slug = await rl.question(`slug（留空使用 ${draft.slug}）：`);
+        const id = await rl.question('文章 ID（留空则自动生成）：');
+        const title = await rl.question('覆盖标题（留空使用 front matter）：');
+        overrides = { slug, id, title };
+    }
+    await withDraftReady(draft, shouldFlipDraft, () => runPostCommand(buildCreateArgs(draft.relativePath, overrides)));
 }
 
 async function updatePost(rl, posts) {
+    const publishedSlugs = new Set((posts || []).map((post) => post.slug));
     const post = await askChoice(rl, '请选择要修改的文章', posts.map((item) => ({
         label: `[${item.id}] ${item.title} (${item.slug})`,
         value: item,
     })));
     if (!post) return;
-    const source = await chooseDraft(rl, post.slug);
-    if (!source) return;
-    const slug = await rl.question(`slug（当前 ${post.slug}，留空保持）：`);
-    const title = await rl.question('覆盖标题（留空使用 front matter）：');
-    await runPostCommand(buildUpdateArgs(path.relative(ROOT, source), post, { slug, title }));
+    const draft = await chooseDraft(rl, { preferredSlug: post.slug, publishedSlugs });
+    if (!draft) return;
+
+    let shouldFlipDraft = false;
+    if (draft.isDraft) {
+        shouldFlipDraft = await askConfirm(
+            rl,
+            `${draft.relativePath} 目前标记为 draft: true，更新时自动改为 draft: false？`,
+            true,
+        );
+        if (!shouldFlipDraft) {
+            console.log('已取消更新。');
+            return;
+        }
+    }
+
+    const useDefaults = await askConfirm(rl, `使用 ${draft.relativePath} 直接更新《${post.title}》？（输入 n 可修改 slug/标题）`, true);
+    let overrides = {};
+    if (!useDefaults) {
+        const slug = await rl.question(`slug（当前 ${post.slug}，留空保持）：`);
+        const title = await rl.question('覆盖标题（留空使用 front matter）：');
+        overrides = { slug, title };
+    }
+    await withDraftReady(draft, shouldFlipDraft, () => runPostCommand(buildUpdateArgs(draft.relativePath, post, overrides)));
 }
 
 async function deletePost(rl, posts) {
@@ -250,7 +446,7 @@ async function deletePost(rl, posts) {
         value: item,
     })));
     if (!post) return;
-    console.log('\n将删除：');
+    console.log('\n将永久删除：');
     console.log(`- posts/${post.slug}.html`);
     console.log(`- assets/${post.id}/（如果存在）`);
     console.log('- 对应 manifest 条目将在删除后重新生成');
@@ -275,9 +471,9 @@ async function interactiveMain() {
             { label: '运行站点检查', value: 'check' },
         ]);
         if (!action) return;
-        const posts = ['update', 'delete', 'list'].includes(action) ? await loadPosts() : [];
+        const posts = ['create', 'update', 'delete', 'list'].includes(action) ? await loadPosts() : [];
         if (action === 'draft') await createDraft(rl);
-        if (action === 'create') await createPost(rl);
+        if (action === 'create') await createPost(rl, posts);
         if (action === 'update') await updatePost(rl, posts);
         if (action === 'delete') await deletePost(rl, posts);
         if (action === 'list') printPosts(posts);
@@ -309,8 +505,11 @@ module.exports = {
     buildDeleteArgs,
     buildDraftTemplate,
     buildUpdateArgs,
+    flipDraftFlagInContent,
     normalizeDraftSlug,
     parseCommaList,
+    parseSafeFrontMatter,
+    suggestSlugFromTitle,
 };
 
 if (require.main === module) {

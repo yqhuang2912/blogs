@@ -1,4 +1,125 @@
+const THEME_STORAGE_KEY = 'blog-theme';
 const componentCache = {};
+const copyResetTimers = new WeakMap();
+
+function getSystemTheme() {
+    if (typeof window === 'undefined' || !window.matchMedia) {
+        return 'light';
+    }
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function getSavedTheme() {
+    try {
+        const value = window.localStorage.getItem(THEME_STORAGE_KEY);
+        return value === 'dark' || value === 'light' ? value : null;
+    } catch {
+        return null;
+    }
+}
+
+function getEffectiveTheme() {
+    if (typeof document !== 'undefined') {
+        const applied = document.documentElement.getAttribute('data-theme');
+        if (applied === 'dark' || applied === 'light') {
+            return applied;
+        }
+    }
+    return getSavedTheme() || getSystemTheme();
+}
+
+function applyTheme(theme, { persist = false, animate = false } = {}) {
+    if (typeof document === 'undefined') {
+        return;
+    }
+    const root = document.documentElement;
+    const systemTheme = getSystemTheme();
+
+    if (animate && !prefersReducedMotion()) {
+        root.classList.add('theme-transitioning');
+        window.clearTimeout(applyTheme._timer);
+        applyTheme._timer = window.setTimeout(() => {
+            root.classList.remove('theme-transitioning');
+        }, 200);
+    }
+
+    const shouldFollowSystem = !theme || (persist && theme === systemTheme);
+    if (shouldFollowSystem) {
+        root.removeAttribute('data-theme');
+    } else if (theme === 'dark' || theme === 'light') {
+        root.setAttribute('data-theme', theme);
+    }
+
+    if (persist) {
+        try {
+            if (shouldFollowSystem) {
+                window.localStorage.removeItem(THEME_STORAGE_KEY);
+            } else if (theme === 'dark' || theme === 'light') {
+                window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+            }
+        } catch {
+            // 存储受限时保留内存 DOM 状态作为唯一真相来源
+        }
+    }
+
+    syncThemeToggleButtons();
+}
+
+function syncThemeToggleButtons() {
+    if (typeof document === 'undefined') {
+        return;
+    }
+    const effective = getEffectiveTheme();
+    const nextLabel = effective === 'dark' ? '切换浅色外观' : '切换深色外观';
+    document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
+        button.setAttribute('aria-label', nextLabel);
+        button.title = nextLabel;
+        button.setAttribute('aria-pressed', String(effective === 'dark'));
+    });
+}
+
+function initThemeControls() {
+    syncThemeToggleButtons();
+    document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
+        if (button.dataset.themeBound === 'true') {
+            return;
+        }
+        button.dataset.themeBound = 'true';
+        button.addEventListener('click', () => {
+            const nextTheme = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
+            applyTheme(nextTheme, { persist: true, animate: true });
+        });
+    });
+
+    if (typeof window !== 'undefined' && window.matchMedia && !initThemeControls._boundMedia) {
+        initThemeControls._boundMedia = true;
+        const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+        const onSystemChange = () => {
+            if (!getSavedTheme()) {
+                syncThemeToggleButtons();
+            }
+        };
+        if (typeof mediaQuery.addEventListener === 'function') {
+            mediaQuery.addEventListener('change', onSystemChange);
+        }
+    }
+}
+
+// 立即应用已保存的主题偏好，避免首屏闪烁
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const savedTheme = getSavedTheme();
+    if (savedTheme) {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+    }
+}
+
+function prefersReducedMotion() {
+    return Boolean(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+function getScrollBehavior() {
+    return prefersReducedMotion() ? 'auto' : 'smooth';
+}
 
 async function injectPartials(rootPrefix) {
     const includeElements = Array.from(document.querySelectorAll('[data-include]'));
@@ -119,7 +240,6 @@ async function buildComponentMarkup(templateString, data, bodyContent, rootPrefi
 
     const combinedMap = { ...data, ...baseMap };
 
-    // First pass: process INCLUDE directives
     let markup = templateString;
     const includePattern = /\{\{INCLUDE:([a-zA-Z0-9_-]+)\}\}/g;
     const includeMatches = [...templateString.matchAll(includePattern)];
@@ -134,7 +254,6 @@ async function buildComponentMarkup(templateString, data, bodyContent, rootPrefi
         }
     }
 
-    // Second pass: replace all other placeholders
     return Object.entries(combinedMap).reduce((result, [key, value]) => {
         const pattern = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
         return result.replace(pattern, () => value ?? '');
@@ -162,10 +281,9 @@ function sanitizeClassNames(value, fallback) {
 }
 
 function fixPostMetaLinks(rootPrefix) {
-    // Find the post metadata JSON
     const metadataScript = document.getElementById('post-metadata');
     if (!metadataScript) {
-        return; // Not a post page
+        return;
     }
 
     let metadata;
@@ -176,13 +294,11 @@ function fixPostMetaLinks(rootPrefix) {
         return;
     }
 
-    // Find the post-meta div (should be inside post-header after rendering)
     const postMeta = document.querySelector('.post-header .post-meta, .post-meta');
     if (!postMeta) {
         return;
     }
 
-    // Fix category links
     const categoryLinks = postMeta.querySelectorAll('.meta-categories a[href="#"]');
     const categories = Array.isArray(metadata.categories) ? metadata.categories : [];
     categoryLinks.forEach((link, index) => {
@@ -191,13 +307,21 @@ function fixPostMetaLinks(rootPrefix) {
         }
     });
 
-    // Fix tag links
     const tagLinks = postMeta.querySelectorAll('.meta-tags a[href="#"]');
     const tags = Array.isArray(metadata.tags) ? metadata.tags : [];
     tagLinks.forEach((link, index) => {
         if (index < tags.length) {
             link.href = buildTagHref(rootPrefix, tags[index]);
         }
+    });
+
+    // 为静态文章页中的逗号补充视觉透气感
+    postMeta.querySelectorAll('.meta-categories, .meta-tags').forEach((container) => {
+        container.childNodes.forEach((node) => {
+            if (node.nodeType === Node.TEXT_NODE && node.textContent === ',') {
+                node.textContent = '、';
+            }
+        });
     });
 }
 
@@ -230,17 +354,114 @@ const PRISM_RESOURCES = {
         ['line-numbers', 'https://cdn.jsdelivr.net/npm/prismjs@1.30.0/plugins/line-numbers/prism-line-numbers.min.js', 'sha384-6QJu8apxMmB9TiPVWzYKF5pRgKcz7snO0/QU+MrWmgBLECQjoa6erxX2VQ5t41Jd'],
     ],
 };
+const CODE_LANGUAGE_LABELS = {
+    bash: 'Bash',
+    sh: 'Shell',
+    shell: 'Shell',
+    zsh: 'Zsh',
+    python: 'Python',
+    py: 'Python',
+    latex: 'LaTeX',
+    tex: 'TeX',
+    javascript: 'JavaScript',
+    js: 'JavaScript',
+    typescript: 'TypeScript',
+    ts: 'TypeScript',
+    json: 'JSON',
+    html: 'HTML',
+    css: 'CSS',
+    yaml: 'YAML',
+    yml: 'YAML',
+    markdown: 'Markdown',
+    md: 'Markdown',
+    cpp: 'C++',
+    c: 'C',
+    sql: 'SQL',
+};
+
 let highlightReadyPromise;
 let manifestFetchPromise = null;
 let cachedPostList = null;
+let cachedRandomPosts = null;
 let mobileDrawerCloseHandler = null;
+let mobileDrawerOpenHandler = null;
 let indexRenderVersion = 0;
+let categoryNavResizeObserver = null;
+let scrollShadowObserver = null;
+let activeTocSyncHandler = null;
+let liveSearchTimer = null;
 
-function getScrollBehavior() {
-    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+function cancelPendingLiveSearch() {
+    if (liveSearchTimer !== null) {
+        window.clearTimeout(liveSearchTimer);
+        liveSearchTimer = null;
+    }
 }
 
-async function initIndexPage(rootPrefix) {
+function isPlainLeftClick(event) {
+    return !event.defaultPrevented
+        && event.button === 0
+        && !event.metaKey
+        && !event.ctrlKey
+        && !event.shiftKey
+        && !event.altKey;
+}
+
+function scrollToListTop() {
+    const main = document.querySelector('.main-content');
+    if (main && window.scrollY > main.offsetTop) {
+        window.scrollTo({ top: Math.max(0, main.offsetTop - 8), behavior: getScrollBehavior() });
+    }
+}
+
+async function navigateIndexState(rootPrefix, { animateList = true, scrollTop = false, focusResults = false } = {}) {
+    await initIndexPage(rootPrefix, { animateList });
+    if (scrollTop) {
+        scrollToListTop();
+    }
+    if (focusResults) {
+        const firstHeadingLink = document.querySelector('[data-post-list] .post-title a');
+        const listContainer = document.querySelector('[data-post-list]');
+        if (firstHeadingLink) {
+            firstHeadingLink.focus({ preventScroll: true });
+        } else if (listContainer) {
+            if (!listContainer.hasAttribute('tabindex')) {
+                listContainer.tabIndex = -1;
+            }
+            listContainer.focus({ preventScroll: true });
+        }
+    }
+}
+
+function bindHomeLinks(rootPrefix) {
+    document.querySelectorAll('[data-home-link]').forEach((link) => {
+        if (link.dataset.homeBound === 'true') {
+            return;
+        }
+        link.dataset.homeBound = 'true';
+        link.addEventListener('click', async (event) => {
+            const listContainer = document.querySelector('[data-post-list]');
+            if (!listContainer || !isPlainLeftClick(event)) {
+                return;
+            }
+            event.preventDefault();
+            cancelPendingLiveSearch();
+            closeMobileDrawer();
+            const hadFilters = Boolean(getCategoryFilter() || getTagFilter() || getSearchQuery() || getRequestedPage() > 1);
+            const hasSearchDraft = Array.from(document.querySelectorAll('[data-search-input]')).some((el) => el.value.length > 0);
+            if (hasSearchDraft) {
+                syncAllSearchInputs('');
+            }
+            if (hadFilters) {
+                resetIndexQueryParams({ push: true });
+                await navigateIndexState(rootPrefix, { animateList: true, scrollTop: false });
+            }
+            window.scrollTo({ top: 0, behavior: getScrollBehavior() });
+        });
+    });
+}
+
+async function initIndexPage(rootPrefix, { animateList = true } = {}) {
     const listContainer = document.querySelector('[data-post-list]');
     if (!listContainer) {
         return;
@@ -249,7 +470,13 @@ async function initIndexPage(rootPrefix) {
     const isCurrentRender = () => renderVersion === indexRenderVersion;
 
     const paginationContainer = document.querySelector('[data-pagination]');
-    setLoadingState(listContainer);
+    const hasCachedPosts = Array.isArray(cachedPostList);
+
+    if (!hasCachedPosts) {
+        setLoadingState(listContainer);
+    } else if (animateList && !prefersReducedMotion()) {
+        listContainer.classList.add('is-updating');
+    }
 
     try {
         const posts = await loadAndCachePosts(rootPrefix);
@@ -260,7 +487,12 @@ async function initIndexPage(rootPrefix) {
         const categoryFilter = getCategoryFilter();
         const tagFilter = getTagFilter();
 
+        syncAllSearchInputs(searchQuery, { skipFocused: true });
         await initCategoryNav(rootPrefix, posts, categoryFilter);
+        if (!isCurrentRender()) {
+            return;
+        }
+        await initCategoryList(rootPrefix, posts, categoryFilter);
         if (!isCurrentRender()) {
             return;
         }
@@ -268,18 +500,25 @@ async function initIndexPage(rootPrefix) {
         if (!isCurrentRender()) {
             return;
         }
-        // Index page shows random posts in sidebar
         await initRandomPosts(rootPrefix, posts);
         if (!isCurrentRender()) {
             return;
         }
 
         if (searchQuery) {
-            await renderSearchResults(listContainer, paginationContainer, posts, searchQuery, rootPrefix);
+            const matches = await renderSearchResults(listContainer, paginationContainer, posts, searchQuery, rootPrefix, { animateList });
             if (!isCurrentRender()) {
                 return;
             }
-            await initTagCloud(rootPrefix, posts, tagFilter);
+            renderActiveFilters({
+                posts,
+                categoryFilter: '',
+                tagFilter: '',
+                searchQuery,
+                resultCount: matches.length,
+                rootPrefix,
+            });
+            listContainer.classList.remove('is-updating');
             await typesetMath(listContainer);
             return;
         }
@@ -292,24 +531,22 @@ async function initIndexPage(rootPrefix) {
             filteredPosts = filterPostsByTag(filteredPosts, tagFilter);
         }
 
+        renderActiveFilters({
+            posts,
+            categoryFilter,
+            tagFilter,
+            searchQuery: '',
+            resultCount: filteredPosts.length,
+            rootPrefix,
+        });
+
         if (!filteredPosts.length) {
-            if (categoryFilter && tagFilter) {
-                const categoryName = resolveCategoryDisplayName(posts, categoryFilter);
-                const tagName = resolveTagDisplayName(posts, tagFilter);
-                listContainer.innerHTML = `<p class="post-list-placeholder">分类 “${escapeHtml(categoryName)}” 与标签 “${escapeHtml(tagName)}” 下暂无文章。</p>`;
-            } else if (categoryFilter) {
-                const displayName = resolveCategoryDisplayName(posts, categoryFilter);
-                listContainer.innerHTML = `<p class="post-list-placeholder">分类 “${escapeHtml(displayName)}” 下暂无文章。</p>`;
-            } else if (tagFilter) {
-                const tagName = resolveTagDisplayName(posts, tagFilter);
-                listContainer.innerHTML = `<p class="post-list-placeholder">标签 “${escapeHtml(tagName)}” 下暂无文章。</p>`;
-            } else {
-                listContainer.innerHTML = '<p class="post-list-placeholder">暂无文章。</p>';
-            }
+            renderEmptyPostList(listContainer, { posts, categoryFilter, tagFilter, rootPrefix });
             if (paginationContainer) {
                 paginationContainer.innerHTML = '';
                 paginationContainer.setAttribute('hidden', '');
             }
+            listContainer.classList.remove('is-updating');
             return;
         }
 
@@ -321,25 +558,43 @@ async function initIndexPage(rootPrefix) {
 
         listContainer.innerHTML = '';
 
-        pagePosts.forEach((post) => {
-            listContainer.appendChild(createPostArticle(post, rootPrefix));
+        pagePosts.forEach((post, index) => {
+            const article = createPostArticle(post, rootPrefix);
+            applyPostEntrance(article, index, animateList);
+            listContainer.appendChild(article);
         });
 
-        renderPagination(paginationContainer, currentPage, totalPages);
+        renderPagination(paginationContainer, currentPage, totalPages, rootPrefix);
         await renderComponents(rootPrefix);
         if (!isCurrentRender()) {
             return;
         }
+        listContainer.classList.remove('is-updating');
         enhanceResponsiveTables(listContainer);
         enhanceCodeBlocks(listContainer);
+        initScrollShadows(listContainer);
         await highlightCodeBlocks(listContainer);
+        if (!isCurrentRender()) {
+            return;
+        }
         await typesetMath(listContainer);
     } catch (error) {
         if (!isCurrentRender()) {
             return;
         }
         console.error('Failed to load posts manifest', error);
-        listContainer.innerHTML = '<p class="post-list-placeholder">文章加载失败，请稍后重试。</p>';
+        listContainer.classList.remove('is-updating');
+        listContainer.innerHTML = `
+            <div class="post-list-empty">
+                <p>文章加载失败，请检查网络后重试。</p>
+                <button type="button" class="empty-reset-btn" data-retry-load>重新加载</button>
+            </div>
+        `;
+        listContainer.querySelector('[data-retry-load]')?.addEventListener('click', () => {
+            manifestFetchPromise = null;
+            cachedPostList = null;
+            initIndexPage(rootPrefix, { animateList: true });
+        });
         if (paginationContainer) {
             paginationContainer.innerHTML = '';
             paginationContainer.setAttribute('hidden', '');
@@ -347,8 +602,151 @@ async function initIndexPage(rootPrefix) {
     }
 }
 
+function applyPostEntrance(article, index, animateList) {
+    if (!animateList || prefersReducedMotion()) {
+        return;
+    }
+    if (index >= 5) {
+        return;
+    }
+    article.classList.add('post-enter');
+    article.style.setProperty('--enter-delay', `${index * 26}ms`);
+}
+
+function renderEmptyPostList(listContainer, { posts, categoryFilter, tagFilter, searchQuery = '', rootPrefix }) {
+    let message = '暂无文章。';
+    if (searchQuery) {
+        message = `未找到与 “${searchQuery}” 相关的文章。`;
+    } else if (categoryFilter && tagFilter) {
+        const categoryName = resolveCategoryDisplayName(posts, categoryFilter);
+        const tagName = resolveTagDisplayName(posts, tagFilter);
+        message = `分类 “${categoryName}” 与标签 “${tagName}” 下暂无文章。`;
+    } else if (categoryFilter) {
+        const displayName = resolveCategoryDisplayName(posts, categoryFilter);
+        message = `分类 “${displayName}” 下暂无文章。`;
+    } else if (tagFilter) {
+        const tagName = resolveTagDisplayName(posts, tagFilter);
+        message = `标签 “${tagName}” 下暂无文章。`;
+    }
+
+    const canReset = Boolean(categoryFilter || tagFilter || searchQuery);
+    listContainer.innerHTML = `
+        <div class="post-list-empty">
+            <p>${escapeHtml(message)}</p>
+            ${canReset ? '<button type="button" class="empty-reset-btn" data-empty-reset>查看全部文章</button>' : ''}
+        </div>
+    `;
+
+    listContainer.querySelector('[data-empty-reset]')?.addEventListener('click', async () => {
+        cancelPendingLiveSearch();
+        resetIndexQueryParams({ push: true });
+        syncAllSearchInputs('');
+        await navigateIndexState(rootPrefix, { animateList: true, scrollTop: true });
+    });
+}
+
+function renderActiveFilters({ posts, categoryFilter, tagFilter, searchQuery, resultCount, rootPrefix }) {
+    const bar = document.querySelector('[data-active-filters]');
+    if (!bar) {
+        return;
+    }
+
+    const chips = [];
+    if (searchQuery) {
+        chips.push({
+            kind: 'search',
+            label: `搜索：“${searchQuery}”`,
+            ariaLabel: `移除搜索“${searchQuery}”`,
+        });
+    }
+    if (categoryFilter) {
+        const displayName = resolveCategoryDisplayName(posts, categoryFilter);
+        chips.push({
+            kind: 'category',
+            label: `分类：${displayName}`,
+            ariaLabel: `移除分类“${displayName}”`,
+        });
+    }
+    if (tagFilter) {
+        const tagName = resolveTagDisplayName(posts, tagFilter);
+        chips.push({
+            kind: 'tag',
+            label: `标签：${tagName}`,
+            ariaLabel: `移除标签“${tagName}”`,
+        });
+    }
+
+    if (!chips.length) {
+        bar.innerHTML = '';
+        bar.setAttribute('hidden', '');
+        return;
+    }
+
+    bar.removeAttribute('hidden');
+    bar.innerHTML = '';
+
+    const chipsWrap = document.createElement('div');
+    chipsWrap.className = 'active-filters-chips';
+
+    chips.forEach((chip) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'filter-chip';
+        btn.setAttribute('aria-label', chip.ariaLabel);
+        btn.innerHTML = `<span class="filter-chip-label">${escapeHtml(chip.label)}</span><span class="filter-chip-close" aria-hidden="true">×</span>`;
+        btn.addEventListener('click', async () => {
+            cancelPendingLiveSearch();
+            if (chip.kind === 'search') {
+                updateSearchQueryParam('', { push: true });
+                syncAllSearchInputs('');
+            } else if (chip.kind === 'category') {
+                updateCategoryQueryParam('', { push: true });
+            } else if (chip.kind === 'tag') {
+                updateTagQueryParam('', { push: true });
+            }
+            await navigateIndexState(rootPrefix, { animateList: true, scrollTop: false });
+        });
+        chipsWrap.appendChild(btn);
+    });
+
+    const summary = document.createElement('span');
+    summary.className = 'active-filters-summary';
+    summary.textContent = `共 ${resultCount} 篇`;
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'active-filters-clear';
+    clearBtn.textContent = '清除筛选';
+    clearBtn.addEventListener('click', async () => {
+        cancelPendingLiveSearch();
+        resetIndexQueryParams({ push: true });
+        syncAllSearchInputs('');
+        await navigateIndexState(rootPrefix, { animateList: true, scrollTop: false });
+    });
+
+    bar.appendChild(chipsWrap);
+    bar.appendChild(summary);
+    bar.appendChild(clearBtn);
+}
+
 function setLoadingState(container) {
-    container.innerHTML = '<p class="post-list-placeholder">正在加载文章...</p>';
+    if (container.querySelector('.post-list-skeleton')) {
+        return;
+    }
+    container.innerHTML = `
+        <div class="post-list-skeleton" aria-label="正在加载文章" role="status">
+            <div class="skeleton-card">
+                <div class="skeleton-header"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line short"></div>
+            </div>
+            <div class="skeleton-card">
+                <div class="skeleton-header"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line short"></div>
+            </div>
+        </div>
+    `;
 }
 
 async function fetchPostManifest(rootPrefix) {
@@ -423,7 +821,7 @@ function createPostArticle(post, rootPrefix) {
     card.innerHTML = `
         <div class="post-content">
             ${summaryHtml}
-            <p><a href="${readMoreHref}" class="read-more">点击阅读全文...</a></p>
+            <p><a href="${escapeHtml(readMoreHref)}" class="read-more">阅读全文 <span class="read-more-arrow" aria-hidden="true">→</span></a></p>
         </div>
     `;
 
@@ -432,32 +830,30 @@ function createPostArticle(post, rootPrefix) {
 }
 
 function buildPostMetaHtml(post, rootPrefix) {
-    const categories = Array.isArray(post && post.categories) ? post.categories : [];
-    const categoryHtml = categories.length
-        ? categories
+    const segments = [];
+    const categories = Array.isArray(post && post.categories) ? post.categories.filter(Boolean) : [];
+    if (categories.length) {
+        const categoryHtml = categories
             .map((category) => {
                 const href = buildCategoryHref(rootPrefix, category);
-                return `<a href="${href}">${escapeHtml(category)}</a>`;
+                return `<a href="${escapeHtml(href)}">${escapeHtml(category)}</a>`;
             })
-            .join(',')
-        : '<span class="post-taxonomy-empty">未分类</span>';
-    const catSpan = `<span class="meta-item meta-categories">分类：${categoryHtml}</span>`;
+            .join('、');
+        segments.push(`<span class="meta-item meta-categories">分类：${categoryHtml}</span>`);
+    }
 
-    const tags = Array.isArray(post && post.tags) ? post.tags : [];
-    const tagHtml = tags.length
-        ? tags
+    const tags = Array.isArray(post && post.tags) ? post.tags.filter(Boolean) : [];
+    if (tags.length) {
+        const tagHtml = tags
             .map((tag) => {
                 const href = buildTagHref(rootPrefix, tag);
-                return `<a href="${href}">${escapeHtml(tag)}</a>`;
+                return `<a href="${escapeHtml(href)}">${escapeHtml(tag)}</a>`;
             })
-            .join(',')
-        : '<span class="post-taxonomy-empty">暂无标签</span>';
-    const tagSpan = `<span class="meta-item meta-tags">标签：${tagHtml}</span>`;
-
-    if (categories.length && tags.length) {
-        return `${catSpan} <span class="meta-divider">|</span> ${tagSpan}`;
+            .join('、');
+        segments.push(`<span class="meta-item meta-tags">标签：${tagHtml}</span>`);
     }
-    return `${catSpan} ${tagSpan}`;
+
+    return segments.join(' <span class="meta-divider">|</span> ');
 }
 
 function buildSummaryHtml(summary, rootPrefix) {
@@ -474,8 +870,8 @@ function buildSummaryHtml(summary, rootPrefix) {
             const tag = SUMMARY_ALLOWED_TAGS.has(desiredTag) ? desiredTag : 'p';
             const normalizedHtml = normalizeLatexEscapes(item.html);
             const trimmed = normalizedHtml.trim();
-            const openPattern = new RegExp(`^<${tag}(?=\s|>)`, 'i');
-            const closePattern = new RegExp(`</${tag}>\s*$`, 'i');
+            const openPattern = new RegExp(`^<${tag}(?=\\s|>)`, 'i');
+            const closePattern = new RegExp(`</${tag}>\\s*$`, 'i');
 
             if (openPattern.test(trimmed) && closePattern.test(trimmed)) {
                 return trimmed;
@@ -552,6 +948,25 @@ function rewriteSummaryAssetPaths(html, rootPrefix) {
     return html;
 }
 
+function detectCodeLanguageLabel(pre) {
+    const code = pre.querySelector('code');
+    if (!code) {
+        return '';
+    }
+    const classes = [...Array.from(code.classList || []), ...Array.from(pre.classList || [])];
+    for (const cls of classes) {
+        const match = cls.match(/^(?:language|lang)-([a-z0-9_+-]+)$/i);
+        if (match) {
+            const raw = match[1].toLowerCase();
+            if (raw === 'plaintext' || raw === 'text' || raw === 'none') {
+                return '';
+            }
+            return CODE_LANGUAGE_LABELS[raw] || raw.toUpperCase();
+        }
+    }
+    return '';
+}
+
 function enhanceCodeBlocks(root) {
     if (typeof document === 'undefined') {
         return;
@@ -577,12 +992,39 @@ function enhanceCodeBlocks(root) {
         const wrapper = document.createElement('div');
         wrapper.className = 'code-block';
 
+        const toolbar = document.createElement('div');
+        toolbar.className = 'code-toolbar';
+
+        const langLabel = detectCodeLanguageLabel(pre);
+        if (langLabel) {
+            const langBadge = document.createElement('span');
+            langBadge.className = 'code-lang-badge';
+            langBadge.textContent = langLabel;
+            toolbar.appendChild(langBadge);
+        }
+
         const copyButton = document.createElement('button');
         copyButton.type = 'button';
         copyButton.className = 'code-copy-btn';
         copyButton.dataset.originalLabel = '复制代码';
         copyButton.setAttribute('aria-label', '复制代码');
         copyButton.title = '复制代码';
+        copyButton.innerHTML = `
+            <span class="code-copy-icon-wrap" aria-hidden="true">
+                <svg class="code-copy-icon icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="11" height="11" rx="2.25"></rect>
+                    <path d="M5 15.5V5a2 2 0 0 1 2-2h10.5"></path>
+                </svg>
+                <svg class="code-copy-icon icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12.5 9.5 17 19 7"></path>
+                </svg>
+                <svg class="code-copy-icon icon-error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M6 6l12 12M18 6 6 18"></path>
+                </svg>
+            </span>
+            <span class="code-copy-label" aria-live="polite"></span>
+        `;
+        toolbar.appendChild(copyButton);
 
         const codeBody = document.createElement('div');
         codeBody.className = 'code-body';
@@ -598,7 +1040,7 @@ function enhanceCodeBlocks(root) {
 
         codeScroll.appendChild(pre);
         codeBody.appendChild(codeScroll);
-        wrapper.appendChild(copyButton);
+        wrapper.appendChild(toolbar);
         wrapper.appendChild(codeBody);
     });
 }
@@ -612,14 +1054,71 @@ function enhanceResponsiveTables(root) {
         if (table.parentElement?.classList.contains('table-scroll')) {
             return;
         }
+        const outerWrap = document.createElement('div');
+        outerWrap.className = 'table-scroll-wrap';
+
         const wrapper = document.createElement('div');
         wrapper.className = 'table-scroll';
         wrapper.tabIndex = 0;
         wrapper.setAttribute('role', 'region');
         const caption = table.querySelector('caption')?.textContent?.trim();
         wrapper.setAttribute('aria-label', caption ? `表格：${caption}` : '可横向滚动的表格');
-        table.parentNode.insertBefore(wrapper, table);
+
+        table.parentNode.insertBefore(outerWrap, table);
+        outerWrap.appendChild(wrapper);
         wrapper.appendChild(table);
+    });
+}
+
+function updateScrollShadowState(scrollEl, hostEl) {
+    if (!scrollEl || !hostEl) {
+        return;
+    }
+    const maxScroll = scrollEl.scrollWidth - scrollEl.clientWidth;
+    if (maxScroll <= 2) {
+        hostEl.classList.remove('has-scroll-left', 'has-scroll-right');
+        return;
+    }
+    hostEl.classList.toggle('has-scroll-left', scrollEl.scrollLeft > 4);
+    hostEl.classList.toggle('has-scroll-right', scrollEl.scrollLeft < maxScroll - 4);
+}
+
+function initScrollShadows(root = document) {
+    if (typeof document === 'undefined' || !root || typeof root.querySelectorAll !== 'function') {
+        return;
+    }
+    if (!scrollShadowObserver && typeof ResizeObserver === 'function') {
+        scrollShadowObserver = new ResizeObserver((entries) => {
+            entries.forEach((entry) => {
+                const scrollEl = entry.target;
+                const hostEl = scrollEl.parentElement;
+                updateScrollShadowState(scrollEl, hostEl);
+            });
+        });
+    }
+
+    root.querySelectorAll('.table-scroll, .code-scroll').forEach((scrollEl) => {
+        const hostEl = scrollEl.parentElement;
+        if (!hostEl) {
+            return;
+        }
+        updateScrollShadowState(scrollEl, hostEl);
+        if (scrollEl.dataset.shadowBound === 'true') {
+            return;
+        }
+        scrollEl.dataset.shadowBound = 'true';
+        let rafPending = false;
+        scrollEl.addEventListener('scroll', () => {
+            if (rafPending) {
+                return;
+            }
+            rafPending = true;
+            window.requestAnimationFrame(() => {
+                rafPending = false;
+                updateScrollShadowState(scrollEl, hostEl);
+            });
+        }, { passive: true });
+        scrollShadowObserver?.observe(scrollEl);
     });
 }
 
@@ -659,6 +1158,9 @@ async function ensureHighlightResources() {
 async function highlightCodeBlocks(root) {
     const container = root && typeof root.querySelectorAll === 'function' ? root : document;
     const codeElements = container.querySelectorAll('pre code, code.language-plaintext');
+    if (!codeElements.length) {
+        return;
+    }
     const prism = await ensureHighlightResources();
 
     codeElements.forEach((codeEl) => {
@@ -680,6 +1182,8 @@ async function highlightCodeBlocks(root) {
         }
         ensureCodeLineNumbers(codeEl);
     });
+
+    initScrollShadows(container);
 }
 
 function ensureCodeLineNumbers(codeEl) {
@@ -695,6 +1199,16 @@ function ensureCodeLineNumbers(codeEl) {
         rows.appendChild(document.createElement('span'));
     }
     codeEl.appendChild(rows);
+}
+
+function extractCleanCodeText(pre) {
+    const code = pre.querySelector('code');
+    if (!code) {
+        return pre.innerText || pre.textContent || '';
+    }
+    const clone = code.cloneNode(true);
+    clone.querySelectorAll('.line-numbers-rows').forEach((node) => node.remove());
+    return clone.textContent || '';
 }
 
 async function handleCodeCopyClick(event) {
@@ -713,32 +1227,40 @@ async function handleCodeCopyClick(event) {
         return;
     }
 
-    const codeText = pre.innerText;
+    const codeText = extractCleanCodeText(pre);
     const originalLabel = button.dataset.originalLabel || '复制代码';
-    const setButtonLabel = (value) => {
+    const statusLabel = button.querySelector('.code-copy-label');
+    const setButtonLabel = (value, visibleText = '') => {
         button.setAttribute('aria-label', value);
         button.title = value;
+        if (statusLabel) {
+            statusLabel.textContent = visibleText;
+        }
     };
 
-    button.disabled = true;
+    const existingTimer = copyResetTimers.get(button);
+    if (existingTimer) {
+        window.clearTimeout(existingTimer);
+    }
+
     button.classList.remove('copied', 'copy-error');
-    setButtonLabel('复制中…');
 
     try {
         await writeClipboard(codeText);
         button.classList.add('copied');
-        setButtonLabel('复制成功');
+        setButtonLabel('已复制代码', '已复制');
     } catch (error) {
         console.error('复制代码失败', error);
         button.classList.add('copy-error');
-        setButtonLabel('复制失败');
+        setButtonLabel('复制失败', '复制失败');
     }
 
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
         button.classList.remove('copied', 'copy-error');
-        setButtonLabel(originalLabel);
-        button.disabled = false;
-    }, 2000);
+        setButtonLabel(originalLabel, '');
+        copyResetTimers.delete(button);
+    }, 1700);
+    copyResetTimers.set(button, timer);
 }
 
 function initFooterYear() {
@@ -868,6 +1390,51 @@ const CATEGORY_DISPLAY_OVERRIDES = CATEGORY_CONFIG.reduce((acc, item) => {
 }, {});
 
 const CATEGORY_DISPLAY_ORDER = CATEGORY_CONFIG.map((item) => normalizeCategoryValue(item.key));
+
+function getOrderedCategoryEntries(posts) {
+    const counts = new Map();
+
+    (posts || []).forEach((post) => {
+        const categories = Array.isArray(post?.categories) ? post.categories : [];
+        categories.forEach((category) => {
+            const displayName = String(category || '').trim();
+            if (!displayName) {
+                return;
+            }
+            const key = normalizeCategoryValue(displayName);
+            if (!counts.has(key)) {
+                counts.set(key, { name: displayName, count: 0 });
+            }
+            counts.get(key).count += 1;
+        });
+    });
+
+    const priorityMap = CATEGORY_DISPLAY_ORDER.reduce((acc, key, index) => {
+        acc[key] = index;
+        return acc;
+    }, {});
+
+    return Array.from(counts.values()).sort((a, b) => {
+        const keyA = normalizeCategoryValue(a.name);
+        const keyB = normalizeCategoryValue(b.name);
+        const hasPriorityA = Object.prototype.hasOwnProperty.call(priorityMap, keyA);
+        const hasPriorityB = Object.prototype.hasOwnProperty.call(priorityMap, keyB);
+
+        if (hasPriorityA && hasPriorityB) {
+            return priorityMap[keyA] - priorityMap[keyB];
+        }
+        if (hasPriorityA) {
+            return -1;
+        }
+        if (hasPriorityB) {
+            return 1;
+        }
+        if (b.count !== a.count) {
+            return b.count - a.count;
+        }
+        return a.name.localeCompare(b.name, 'zh-Hans');
+    });
+}
 
 function resolveCategoryDisplayName(posts, rawCategory) {
     const target = normalizeCategoryValue(rawCategory);
@@ -1020,6 +1587,27 @@ function setSearchStatus(element, message) {
     }
 }
 
+function syncAllSearchInputs(value, { skipFocused = false } = {}) {
+    const normalized = String(value ?? '');
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    document.querySelectorAll('[data-search-section]').forEach((section) => {
+        const input = section.querySelector('[data-search-input]');
+        const clearBtn = section.querySelector('[data-search-clear]');
+        const isFocusedInput = Boolean(skipFocused && input && activeEl === input);
+        if (input && !isFocusedInput && input.value !== normalized) {
+            input.value = normalized;
+        }
+        const effectiveValue = isFocusedInput && input ? input.value : normalized;
+        if (clearBtn) {
+            if (effectiveValue.length) {
+                clearBtn.removeAttribute('hidden');
+            } else {
+                clearBtn.setAttribute('hidden', '');
+            }
+        }
+    });
+}
+
 function getSearchQuery() {
     if (typeof window === 'undefined') {
         return '';
@@ -1046,7 +1634,23 @@ function getTagFilter() {
     return value ? canonicalizeTagLabel(value.trim()) : '';
 }
 
-function updateSearchQueryParam(query) {
+function commitHistoryUrl(url, { push = false } = {}) {
+    if (typeof window === 'undefined') {
+        return;
+    }
+    const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+    const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextRelative === currentRelative) {
+        return;
+    }
+    if (push) {
+        window.history.pushState({}, '', nextRelative);
+    } else {
+        window.history.replaceState({}, '', nextRelative);
+    }
+}
+
+function updateSearchQueryParam(query, options = {}) {
     if (typeof window === 'undefined') {
         return;
     }
@@ -1059,10 +1663,10 @@ function updateSearchQueryParam(query) {
         url.searchParams.delete('tag');
     }
     url.searchParams.delete('page');
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    commitHistoryUrl(url, options);
 }
 
-function updateCategoryQueryParam(category) {
+function updateCategoryQueryParam(category, options = {}) {
     if (typeof window === 'undefined') {
         return;
     }
@@ -1074,10 +1678,10 @@ function updateCategoryQueryParam(category) {
         url.searchParams.delete('search');
     }
     url.searchParams.delete('page');
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    commitHistoryUrl(url, options);
 }
 
-function updateTagQueryParam(tag) {
+function updateTagQueryParam(tag, options = {}) {
     if (typeof window === 'undefined') {
         return;
     }
@@ -1089,7 +1693,20 @@ function updateTagQueryParam(tag) {
         url.searchParams.delete('search');
     }
     url.searchParams.delete('page');
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    commitHistoryUrl(url, options);
+}
+
+function updatePageQueryParam(page, options = {}) {
+    if (typeof window === 'undefined') {
+        return;
+    }
+    const url = new URL(window.location.href);
+    if (page <= 1) {
+        url.searchParams.delete('page');
+    } else {
+        url.searchParams.set('page', String(page));
+    }
+    commitHistoryUrl(url, options);
 }
 
 function loadPrismScript(name, url, integrity) {
@@ -1118,13 +1735,13 @@ function loadPrismScript(name, url, integrity) {
     });
 }
 
-function resetIndexQueryParams() {
+function resetIndexQueryParams(options = {}) {
     if (typeof window === 'undefined') {
         return;
     }
     const url = new URL(window.location.href);
     ['category', 'tag', 'search', 'page'].forEach((name) => url.searchParams.delete(name));
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    commitHistoryUrl(url, options);
 }
 
 function buildIndexSearchUrl(rootPrefix, query) {
@@ -1149,7 +1766,7 @@ function buildTagHref(rootPrefix, tag) {
     return `${base}?tag=${encodeURIComponent(label)}`;
 }
 
-async function renderSearchResults(listContainer, paginationContainer, posts, query, rootPrefix) {
+async function renderSearchResults(listContainer, paginationContainer, posts, query, rootPrefix, { animateList = true } = {}) {
     if (!listContainer) {
         return [];
     }
@@ -1163,26 +1780,57 @@ async function renderSearchResults(listContainer, paginationContainer, posts, qu
     }
 
     if (!matches.length) {
-        listContainer.innerHTML = `<p class="post-list-placeholder">未找到与“${escapeHtml(query)}”相关的文章。</p>`;
+        renderEmptyPostList(listContainer, { posts, categoryFilter: '', tagFilter: '', searchQuery: query, rootPrefix });
         return matches;
     }
 
-    const heading = document.createElement('p');
-    heading.className = 'search-results-heading';
-    heading.innerHTML = `找到 <strong>${matches.length}</strong> 篇与 “${escapeHtml(query)}” 相关的文章：`;
-    listContainer.appendChild(heading);
-
-    matches.forEach(({ post }) => {
-        listContainer.appendChild(createPostArticle(post, rootPrefix));
+    matches.forEach(({ post }, index) => {
+        const article = createPostArticle(post, rootPrefix);
+        applyPostEntrance(article, index, animateList);
+        listContainer.appendChild(article);
     });
 
     await renderComponents(rootPrefix);
     enhanceResponsiveTables(listContainer);
     enhanceCodeBlocks(listContainer);
+    initScrollShadows(listContainer);
     await highlightCodeBlocks(listContainer);
-    await initTagCloud(rootPrefix, posts, getTagFilter());
 
     return matches;
+}
+
+function updateCategoryIndicator(nav, { animate = true } = {}) {
+    if (!nav) {
+        return;
+    }
+    const indicator = nav.querySelector('.cat-nav-indicator');
+    const activeItem = nav.querySelector('.cat-item.active');
+    if (!indicator || !activeItem) {
+        if (indicator) {
+            indicator.classList.remove('is-ready');
+        }
+        return;
+    }
+
+    const navRect = nav.getBoundingClientRect();
+    const itemRect = activeItem.getBoundingClientRect();
+    if (!navRect.width || !itemRect.width) {
+        return;
+    }
+
+    const offsetX = itemRect.left - navRect.left;
+    const bottomY = itemRect.bottom - navRect.top - 2.5;
+    const scaleX = itemRect.width / 100;
+
+    if (!animate || prefersReducedMotion() || !indicator.classList.contains('is-ready')) {
+        indicator.classList.remove('is-animated');
+    } else {
+        indicator.classList.add('is-animated');
+    }
+
+    indicator.style.transform = `translate3d(${offsetX}px, ${bottomY}px, 0) scaleX(${scaleX.toFixed(4)})`;
+    indicator.classList.add('is-ready');
+    nav.classList.add('has-indicator');
 }
 
 async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
@@ -1203,51 +1851,9 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
     }
 
     const totalCount = Array.isArray(posts) ? posts.length : 0;
-    const counts = new Map();
-
-    (posts || []).forEach((post) => {
-        const categories = Array.isArray(post?.categories) ? post.categories : [];
-        categories.forEach((category) => {
-            const displayName = String(category || '').trim();
-            if (!displayName) {
-                return;
-            }
-            const key = normalizeCategoryValue(displayName);
-            if (!counts.has(key)) {
-                counts.set(key, { name: displayName, count: 0 });
-            }
-            counts.get(key).count += 1;
-        });
-    });
+    const entries = getOrderedCategoryEntries(posts);
 
     let activeNormalized = normalizeCategoryValue(activeCategory);
-
-    const priorityMap = CATEGORY_DISPLAY_ORDER.reduce((acc, key, index) => {
-        acc[key] = index;
-        return acc;
-    }, {});
-
-    const entries = Array.from(counts.values()).sort((a, b) => {
-        const keyA = normalizeCategoryValue(a.name);
-        const keyB = normalizeCategoryValue(b.name);
-        const hasPriorityA = Object.prototype.hasOwnProperty.call(priorityMap, keyA);
-        const hasPriorityB = Object.prototype.hasOwnProperty.call(priorityMap, keyB);
-
-        if (hasPriorityA && hasPriorityB) {
-            return priorityMap[keyA] - priorityMap[keyB];
-        }
-        if (hasPriorityA) {
-            return -1;
-        }
-        if (hasPriorityB) {
-            return 1;
-        }
-        if (b.count !== a.count) {
-            return b.count - a.count;
-        }
-        return a.name.localeCompare(b.name, 'zh-Hans');
-    });
-
     if (activeNormalized) {
         const availableKeys = new Set(entries.map((entry) => normalizeCategoryValue(entry.name)));
         if (!availableKeys.has(activeNormalized)) {
@@ -1255,7 +1861,32 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
         }
     }
 
+    const isShowingAllPosts = !activeNormalized && !getTagFilter() && !getSearchQuery();
+
+    // 已经渲染过则只原地更新激活态并平滑滑动指示器，避免图标闪烁
+    if (nav.dataset.initialized === 'true') {
+        nav.querySelectorAll('.cat-item').forEach((link) => {
+            const cat = link.dataset.category;
+            const isActive = cat === 'all'
+                ? isShowingAllPosts
+                : Boolean(activeNormalized) && cat === activeNormalized;
+            link.classList.toggle('active', isActive);
+            if (isActive) {
+                link.setAttribute('aria-current', 'page');
+            } else {
+                link.removeAttribute('aria-current');
+            }
+        });
+        updateCategoryIndicator(nav, { animate: true });
+        return;
+    }
+
     nav.innerHTML = '';
+
+    const indicator = document.createElement('span');
+    indicator.className = 'cat-nav-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    nav.appendChild(indicator);
 
     const appendEntry = (value, count, isActive, isAll = false) => {
         const link = document.createElement('a');
@@ -1265,16 +1896,16 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
         const displayMeta = getCategoryDisplayMeta(isAll ? '全部文章' : value, count, isAll);
         const iconSrc = getCategoryIconSrc(isAll ? 'all' : value, rootPrefix, isAll);
         const safeLabel = escapeHtml(displayMeta.label);
-        const fallbackSrc = `${rootPrefix}icons/math.png`;
+        const fallbackSrc = `${rootPrefix}icons/algorithm.png`;
         link.innerHTML = `<img class="icon-img" src="${iconSrc}" alt="${safeLabel}" onerror="this.onerror=null;this.src='${fallbackSrc}'"><span class="label">${safeLabel}</span>`;
 
         if (isAll) {
             link.dataset.category = 'all';
-            link.title = displayMeta.label;
+            link.title = `${displayMeta.label}（${count} 篇）`;
         } else {
             const normalizedValue = normalizeCategoryValue(value);
             link.dataset.category = normalizedValue || 'uncategorized';
-            link.title = displayMeta.label;
+            link.title = `${displayMeta.label}（${count} 篇）`;
         }
 
         if (isActive) {
@@ -1283,21 +1914,28 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
         }
 
         link.addEventListener('click', async (event) => {
+            if (!isPlainLeftClick(event)) {
+                return;
+            }
             event.preventDefault();
 
             const listContainer = document.querySelector('[data-post-list]');
             const targetUrl = buildCategoryHref(rootPrefix, value);
 
             if (listContainer) {
+                cancelPendingLiveSearch();
                 if (isAll) {
-                    window.location.assign(targetUrl);
-                    return;
+                    resetIndexQueryParams({ push: true });
+                    syncAllSearchInputs('');
                 } else {
-                    updateCategoryQueryParam(value);
-                    updateSearchQueryParam('');
+                    const current = normalizeCategoryValue(getCategoryFilter());
+                    const clicked = normalizeCategoryValue(value);
+                    // 再次点击当前已选分类即可收回筛选；单次原子提交历史记录
+                    const nextCategory = current === clicked ? '' : value;
+                    updateCategoryQueryParam(nextCategory, { push: true });
+                    syncAllSearchInputs('');
                 }
-                await initIndexPage(rootPrefix);
-                window.scrollTo({ top: 0, behavior: getScrollBehavior() });
+                await navigateIndexState(rootPrefix, { animateList: true, scrollTop: true });
             } else {
                 window.location.href = targetUrl;
             }
@@ -1306,7 +1944,6 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
         nav.appendChild(link);
     };
 
-    const isShowingAllPosts = !activeNormalized && !getTagFilter() && !getSearchQuery();
     appendEntry('', totalCount, isShowingAllPosts, true);
 
     entries.forEach(({ name, count }) => {
@@ -1314,6 +1951,16 @@ async function initCategoryNav(rootPrefix, postsArg, activeCategory) {
         const isActive = Boolean(activeNormalized) && normalizedName === activeNormalized;
         appendEntry(name, count, isActive, false);
     });
+
+    nav.dataset.initialized = 'true';
+    window.requestAnimationFrame(() => updateCategoryIndicator(nav, { animate: false }));
+
+    if (!categoryNavResizeObserver && typeof ResizeObserver === 'function') {
+        categoryNavResizeObserver = new ResizeObserver(() => {
+            updateCategoryIndicator(nav, { animate: false });
+        });
+        categoryNavResizeObserver.observe(nav);
+    }
 }
 
 async function initTagCloud(rootPrefix, postsArg, activeTag) {
@@ -1375,20 +2022,37 @@ async function initTagCloud(rootPrefix, postsArg, activeTag) {
             return;
         }
 
-        cloud.innerHTML = '';
-
         if (!entries.length) {
+            cloud.innerHTML = '';
             section.setAttribute('hidden', '');
             return;
         }
 
         section.removeAttribute('hidden');
 
+        // 已渲染过则原地更新激活态，保留柔和过渡
+        if (cloud.dataset.initialized === 'true') {
+            cloud.querySelectorAll('.tag-item').forEach((link) => {
+                const tagKey = link.dataset.tagKey || '';
+                const isActive = Boolean(activeNormalized) && tagKey === activeNormalized;
+                link.classList.toggle('active', isActive);
+                if (isActive) {
+                    link.setAttribute('aria-current', 'page');
+                } else {
+                    link.removeAttribute('aria-current');
+                }
+            });
+            return;
+        }
+
+        cloud.innerHTML = '';
+
         const appendTag = (label, value, isActive) => {
             const link = document.createElement('a');
             link.className = 'tag-item';
             link.href = buildTagHref(rootPrefix, value);
             link.textContent = label;
+            link.dataset.tagKey = value ? normalizeTagValue(value) : '';
 
             if (isActive) {
                 link.classList.add('active');
@@ -1396,16 +2060,24 @@ async function initTagCloud(rootPrefix, postsArg, activeTag) {
             }
 
             link.addEventListener('click', async (event) => {
+                if (!isPlainLeftClick(event)) {
+                    return;
+                }
                 event.preventDefault();
 
                 const listContainer = document.querySelector('[data-post-list]');
                 const targetUrl = buildTagHref(rootPrefix, value);
 
                 if (listContainer) {
-                    updateSearchQueryParam('');
-                    updateTagQueryParam(value);
-                    await initIndexPage(rootPrefix);
-                    window.scrollTo({ top: 0, behavior: getScrollBehavior() });
+                    cancelPendingLiveSearch();
+                    const current = normalizeCanonicalTagValue(getTagFilter());
+                    const clicked = normalizeCanonicalTagValue(value);
+                    // 再次点击当前已选标签即可收回筛选；单次原子提交历史记录
+                    const nextTag = value && current === clicked ? '' : value;
+                    updateTagQueryParam(nextTag, { push: true });
+                    syncAllSearchInputs('');
+                    closeMobileDrawer();
+                    await navigateIndexState(rootPrefix, { animateList: true, scrollTop: true });
                 } else {
                     window.location.href = targetUrl;
                 }
@@ -1414,13 +2086,13 @@ async function initTagCloud(rootPrefix, postsArg, activeTag) {
             cloud.appendChild(link);
         };
 
-        appendTag('全部标签', '', !activeNormalized);
-
         entries.forEach(({ name }) => {
             const normalized = normalizeTagValue(name);
             const isActive = Boolean(activeNormalized) && normalized === activeNormalized;
             appendTag(name, name, isActive);
         });
+
+        cloud.dataset.initialized = 'true';
     });
 }
 
@@ -1436,13 +2108,13 @@ async function initRecentPosts(rootPrefix, postsArg) {
             posts = await loadAndCachePosts(rootPrefix);
         } catch (error) {
             console.error('加载最新文章失败', error);
-            containers.forEach((c) => { c.innerHTML = '<li><a href="#">加载失败</a></li>'; });
+            containers.forEach((c) => { c.innerHTML = '<li><span class="list-loading">加载失败</span></li>'; });
             return;
         }
     }
 
     if (!posts || !posts.length) {
-        containers.forEach((c) => { c.innerHTML = '<li><a href="#">暂无文章</a></li>'; });
+        containers.forEach((c) => { c.innerHTML = '<li><span class="list-loading">暂无文章</span></li>'; });
         return;
     }
 
@@ -1468,6 +2140,33 @@ async function initRecentPosts(rootPrefix, postsArg) {
     });
 }
 
+function pickRandomPosts(posts, count = 5, previousIds = new Set()) {
+    const shuffled = posts.slice();
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    if (previousIds.size && shuffled.length > count) {
+        const fresh = shuffled.filter((post) => !previousIds.has(post.id));
+        if (fresh.length >= count) {
+            return fresh.slice(0, count);
+        }
+    }
+    return shuffled.slice(0, count);
+}
+
+function renderRandomPostsList(container, randomPosts, rootPrefix) {
+    container.innerHTML = '';
+    randomPosts.forEach((post) => {
+        const li = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = resolveComponentLink(post.link, rootPrefix);
+        link.textContent = post.title || '未命名文章';
+        li.appendChild(link);
+        container.appendChild(li);
+    });
+}
+
 async function initRandomPosts(rootPrefix, postsArg) {
     const container = document.querySelector('[data-random-posts]');
     if (!container) {
@@ -1480,33 +2179,45 @@ async function initRandomPosts(rootPrefix, postsArg) {
             posts = await loadAndCachePosts(rootPrefix);
         } catch (error) {
             console.error('加载随机文章失败', error);
-            container.innerHTML = '<li><a href="#">加载失败</a></li>';
+            container.innerHTML = '<li><span class="list-loading">加载失败</span></li>';
             return;
         }
     }
 
     if (!posts || !posts.length) {
-        container.innerHTML = '<li><a href="#">暂无文章</a></li>';
+        container.innerHTML = '<li><span class="list-loading">暂无文章</span></li>';
         return;
     }
 
-    // Shuffle posts and get 5 random ones
-    const shuffled = posts.slice();
-    for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    // 同一浏览会话中保持随机列表稳定，避免筛选分类/标签时侧边栏跳动分散注意力
+    if (!cachedRandomPosts) {
+        cachedRandomPosts = pickRandomPosts(posts, 5);
+        renderRandomPostsList(container, cachedRandomPosts, rootPrefix);
     }
-    const randomPosts = shuffled.slice(0, 5);
 
-    container.innerHTML = '';
-    randomPosts.forEach((post) => {
-        const li = document.createElement('li');
-        const link = document.createElement('a');
-        link.href = resolveComponentLink(post.link, rootPrefix);
-        link.textContent = post.title || '未命名文章';
-        li.appendChild(link);
-        container.appendChild(li);
-    });
+    const refreshBtn = document.querySelector('[data-refresh-random]');
+    if (refreshBtn && refreshBtn.dataset.bound !== 'true') {
+        refreshBtn.dataset.bound = 'true';
+        refreshBtn.addEventListener('click', () => {
+            const prevIds = new Set((cachedRandomPosts || []).map((post) => post.id));
+            cachedRandomPosts = pickRandomPosts(posts, 5, prevIds);
+
+            if (prefersReducedMotion()) {
+                renderRandomPostsList(container, cachedRandomPosts, rootPrefix);
+                return;
+            }
+
+            refreshBtn.classList.add('is-spinning');
+            container.classList.add('is-shuffling');
+            window.setTimeout(() => {
+                renderRandomPostsList(container, cachedRandomPosts, rootPrefix);
+                container.classList.remove('is-shuffling');
+            }, 130);
+            window.setTimeout(() => {
+                refreshBtn.classList.remove('is-spinning');
+            }, 360);
+        });
+    }
 }
 
 async function initPostNavigation(rootPrefix) {
@@ -1515,7 +2226,6 @@ async function initPostNavigation(rootPrefix) {
         return;
     }
 
-    // Get current post metadata
     const metadataScript = document.getElementById('post-metadata');
     if (!metadataScript) {
         return;
@@ -1529,7 +2239,6 @@ async function initPostNavigation(rootPrefix) {
         return;
     }
 
-    // Load all posts
     let allPosts;
     try {
         allPosts = await loadAndCachePosts(rootPrefix);
@@ -1538,35 +2247,25 @@ async function initPostNavigation(rootPrefix) {
         return;
     }
 
-    // Sort posts by date (newest first)
-    const sortedPosts = allPosts.slice().sort((a, b) => {
-        return new Date(b.createdAt) - new Date(a.createdAt);
-    });
+    const sortedPosts = allPosts.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-    // Find current post index
-    const currentIndex = sortedPosts.findIndex(post => post.id === currentPost.id);
+    const currentIndex = sortedPosts.findIndex((post) => post.id === currentPost.id);
     if (currentIndex === -1) {
-        console.error('当前文章未在列表中找到');
         return;
     }
 
-    // Get previous and next posts
-    // 上一篇 = 更新的文章 (index - 1)
-    // 下一篇 = 更旧的文章 (index + 1)
     const prevPost = currentIndex > 0 ? sortedPosts[currentIndex - 1] : null;
     const nextPost = currentIndex < sortedPosts.length - 1 ? sortedPosts[currentIndex + 1] : null;
 
-    // Generate HTML for navigation links
     const prevLink = prevPost
-        ? `<span class="prev-post">上一篇：<a href="${resolveComponentLink(prevPost.link, rootPrefix)}">${prevPost.title}</a></span>`
+        ? `<span class="prev-post">上一篇：<a href="${escapeHtml(resolveComponentLink(prevPost.link, rootPrefix))}">${escapeHtml(prevPost.title)}</a></span>`
         : '';
 
     const nextLink = nextPost
-        ? `<span class="next-post">下一篇：<a href="${resolveComponentLink(nextPost.link, rootPrefix)}">${nextPost.title}</a></span>`
+        ? `<span class="next-post">下一篇：<a href="${escapeHtml(resolveComponentLink(nextPost.link, rootPrefix))}">${escapeHtml(nextPost.title)}</a></span>`
         : '';
 
-    // Update each navigation component
-    navComponents.forEach(component => {
+    navComponents.forEach((component) => {
         component.setAttribute('data-prev-post-link', prevLink);
         component.setAttribute('data-next-post-link', nextLink);
     });
@@ -1579,96 +2278,114 @@ function initSidebarSearch(rootPrefix) {
     }
 
     const listContainer = document.querySelector('[data-post-list]');
-    const paginationContainer = document.querySelector('[data-pagination]');
     const onIndexPage = Boolean(listContainer);
     const initialQuery = getSearchQuery();
+
+    syncAllSearchInputs(initialQuery);
 
     sections.forEach((section) => {
         const input = section.querySelector('[data-search-input]');
         const button = section.querySelector('[data-search-button]');
+        const clearBtn = section.querySelector('[data-search-clear]');
         const statusEl = section.querySelector('[data-search-status]');
 
-        if (!input) {
+        if (!input || input.dataset.searchBound === 'true') {
             return;
         }
+        input.dataset.searchBound = 'true';
 
-        input.value = '';
+        let isComposing = false;
         setSearchStatus(statusEl, '');
 
-        let resetting = false;
-
-        const performReset = async () => {
-            if (!onIndexPage || resetting) {
-                setSearchStatus(statusEl, '');
-                resetIndexQueryParams();
+        const runIndexSearch = async (query, { push = false, closeDrawer = false, scrollTop = false } = {}) => {
+            if (!onIndexPage) {
                 return;
             }
-
-            resetting = true;
-            try {
-                setSearchStatus(statusEl, '正在恢复列表…');
-                resetIndexQueryParams();
-                await initIndexPage(rootPrefix);
-                await typesetMath(listContainer);
-                setSearchStatus(statusEl, '');
-            } catch (error) {
-                console.error('重置索引列表失败', error);
-                setSearchStatus(statusEl, '未能恢复列表，请刷新页面。');
-            } finally {
-                resetting = false;
-            }
-        };
-
-        const executeSearch = async () => {
-            const query = input.value.trim();
-            input.value = '';
-            const activeQuery = getSearchQuery();
             if (!query) {
-                if (activeQuery) {
-                    await performReset();
-                    setSearchStatus(statusEl, '');
-                } else {
-                    setSearchStatus(statusEl, '请输入关键词。');
+                if (getSearchQuery()) {
+                    updateSearchQueryParam('', { push });
+                    await navigateIndexState(rootPrefix, { animateList: true, scrollTop });
+                }
+                setSearchStatus(statusEl, '');
+                if (closeDrawer) {
+                    closeMobileDrawer();
                 }
                 return;
             }
 
-            setSearchStatus(statusEl, '正在搜索…');
+            // 从非搜索态进入实时搜索时保留前一页历史记录，后续键入仅原地替换
+            const shouldPush = push || !getSearchQuery();
+            updateSearchQueryParam(query, { push: shouldPush });
+            if (closeDrawer) {
+                closeMobileDrawer();
+            }
+            await navigateIndexState(rootPrefix, { animateList: true, scrollTop });
+            setSearchStatus(statusEl, '');
+        };
 
-            let posts;
-            try {
-                posts = await loadAndCachePosts(rootPrefix);
-            } catch (error) {
-                console.error('Sidebar search manifest load failed', error);
-                setSearchStatus(statusEl, '搜索失败，请稍后重试。');
+        const scheduleLiveSearch = () => {
+            if (!onIndexPage || isComposing) {
+                return;
+            }
+            cancelPendingLiveSearch();
+            const trimmed = input.value.trim();
+            liveSearchTimer = window.setTimeout(() => {
+                liveSearchTimer = null;
+                runIndexSearch(trimmed, { push: false, closeDrawer: false, scrollTop: false });
+            }, 220);
+        };
+
+        const executeSearch = async () => {
+            cancelPendingLiveSearch();
+            const query = input.value.trim();
+            syncAllSearchInputs(query);
+
+            if (!query) {
+                if (onIndexPage && getSearchQuery()) {
+                    await runIndexSearch('', { push: true, closeDrawer: true, scrollTop: true });
+                } else {
+                    setSearchStatus(statusEl, '请输入关键词。');
+                    input.focus();
+                }
                 return;
             }
 
             if (onIndexPage) {
-                updateCategoryQueryParam('');
-                updateTagQueryParam('');
-                updateSearchQueryParam(query);
-                if (listContainer) {
-                    listContainer.innerHTML = '<p class="post-list-placeholder">正在搜索相关文章…</p>';
-                }
-                const matches = await renderSearchResults(listContainer, paginationContainer, posts, query, rootPrefix);
-                if (!matches.length) {
-                    setSearchStatus(statusEl, `未找到与“${query}”相关的文章。`);
-                } else {
-                    setSearchStatus(statusEl, '');
-                    try {
-                        await typesetMath(listContainer);
-                    } catch (error) {
-                        console.error('搜索结果公式排版失败', error);
-                    }
-                }
+                await runIndexSearch(query, { push: true, closeDrawer: true, scrollTop: true });
                 return;
             }
 
             const targetUrl = buildIndexSearchUrl(rootPrefix, query);
-            setSearchStatus(statusEl, '正在跳转到首页显示搜索结果…');
+            setSearchStatus(statusEl, '正在跳转查看结果…');
             window.location.href = targetUrl;
         };
+
+        input.addEventListener('compositionstart', () => {
+            isComposing = true;
+            cancelPendingLiveSearch();
+        });
+
+        input.addEventListener('compositionend', () => {
+            isComposing = false;
+            syncAllSearchInputs(input.value, { skipFocused: true });
+            scheduleLiveSearch();
+        });
+
+        input.addEventListener('input', () => {
+            syncAllSearchInputs(input.value, { skipFocused: true });
+            setSearchStatus(statusEl, '');
+            scheduleLiveSearch();
+        });
+
+        clearBtn?.addEventListener('click', async () => {
+            cancelPendingLiveSearch();
+            syncAllSearchInputs('');
+            setSearchStatus(statusEl, '');
+            if (onIndexPage && getSearchQuery()) {
+                await runIndexSearch('', { push: true, closeDrawer: false, scrollTop: false });
+            }
+            input.focus();
+        });
 
         button?.addEventListener('click', (event) => {
             event.preventDefault();
@@ -1676,20 +2393,62 @@ function initSidebarSearch(rootPrefix) {
         });
 
         input.addEventListener('keydown', async (event) => {
-            if (event.key === 'Enter') {
+            if (event.key === 'Enter' && !isComposing) {
                 event.preventDefault();
                 await executeSearch();
-            }
-            if (event.key === 'Escape') {
-                input.value = '';
-                await performReset();
-                setSearchStatus(statusEl, '');
+            } else if (event.key === 'Escape') {
+                cancelPendingLiveSearch();
+                if (input.value || getSearchQuery()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    syncAllSearchInputs('');
+                    setSearchStatus(statusEl, '');
+                    if (onIndexPage && getSearchQuery()) {
+                        await runIndexSearch('', { push: true, closeDrawer: false, scrollTop: false });
+                    }
+                } else {
+                    input.blur();
+                }
             }
         });
     });
+
+    if (!initSidebarSearch._shortcutBound) {
+        initSidebarSearch._shortcutBound = true;
+        document.addEventListener('keydown', (event) => {
+            const isSlash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey;
+            const isCmdK = (event.key === 'k' || event.key === 'K') && (event.metaKey || event.ctrlKey);
+            if (!isSlash && !isCmdK) {
+                return;
+            }
+            const activeTag = document.activeElement?.tagName?.toLowerCase();
+            if (activeTag === 'input' || activeTag === 'textarea' || document.activeElement?.isContentEditable) {
+                if (isSlash) {
+                    return;
+                }
+            }
+            event.preventDefault();
+            const drawer = document.getElementById('mobile-drawer');
+            if (drawer && !drawer.hasAttribute('hidden')) {
+                const drawerInput = drawer.querySelector('[data-search-input]');
+                drawerInput?.focus();
+                drawerInput?.select();
+                return;
+            }
+            const sidebarInput = document.querySelector('.sidebar [data-search-input]');
+            if (sidebarInput && window.getComputedStyle(sidebarInput.closest('.sidebar')).display !== 'none') {
+                sidebarInput.focus();
+                sidebarInput.select();
+                return;
+            }
+            if (typeof mobileDrawerOpenHandler === 'function') {
+                mobileDrawerOpenHandler({ focusSearch: true });
+            }
+        });
+    }
 }
 
-function renderPagination(container, currentPage, totalPages) {
+function renderPagination(container, currentPage, totalPages, rootPrefix) {
     if (!container) {
         return;
     }
@@ -1704,7 +2463,7 @@ function renderPagination(container, currentPage, totalPages) {
     container.removeAttribute('hidden');
 
     if (currentPage > 1) {
-        container.appendChild(createPaginationLink('‹', currentPage - 1, '上一页', 'page-num prev'));
+        container.appendChild(createPaginationLink('‹', currentPage - 1, '上一页', 'page-num prev', false, rootPrefix));
     }
 
     const pages = buildPaginationSequence(currentPage, totalPages);
@@ -1714,12 +2473,12 @@ function renderPagination(container, currentPage, totalPages) {
             container.appendChild(createEllipsis());
         }
         const isCurrent = page === currentPage;
-        container.appendChild(createPaginationLink(String(page), page, `第 ${page} 页`, 'page-num', isCurrent));
+        container.appendChild(createPaginationLink(String(page), page, `第 ${page} 页`, 'page-num', isCurrent, rootPrefix));
         previousPage = page;
     });
 
     if (currentPage < totalPages) {
-        container.appendChild(createPaginationLink('›', currentPage + 1, '下一页', 'page-num next'));
+        container.appendChild(createPaginationLink('›', currentPage + 1, '下一页', 'page-num next', false, rootPrefix));
     }
 }
 
@@ -1734,7 +2493,7 @@ function buildPaginationSequence(currentPage, totalPages) {
     return Array.from(pages).sort((a, b) => a - b);
 }
 
-function createPaginationLink(label, page, ariaLabel, className, isCurrent = false) {
+function createPaginationLink(label, page, ariaLabel, className, isCurrent = false, rootPrefix = '') {
     const link = document.createElement('a');
     link.className = className;
     link.textContent = label;
@@ -1744,6 +2503,20 @@ function createPaginationLink(label, page, ariaLabel, className, isCurrent = fal
         link.classList.add('active');
         link.setAttribute('aria-current', 'page');
     }
+
+    link.addEventListener('click', async (event) => {
+        if (!isPlainLeftClick(event)) {
+            return;
+        }
+        event.preventDefault();
+        if (isCurrent) {
+            return;
+        }
+        cancelPendingLiveSearch();
+        updatePageQueryParam(page, { push: true });
+        await navigateIndexState(rootPrefix, { animateList: true, scrollTop: true, focusResults: true });
+    });
+
     return link;
 }
 
@@ -1754,7 +2527,7 @@ async function ensureMathJax() {
 
     if (!mathJaxReadyPromise) {
         mathJaxReadyPromise = new Promise((resolve) => {
-            const maxAttempts = 200; // ~10 seconds at 50ms intervals
+            const maxAttempts = 200;
             let attempts = 0;
 
             const poll = () => {
@@ -1901,17 +2674,27 @@ function buildPageHref(page) {
     return `${url.pathname}${url.search}`;
 }
 
-function initContentOverview() {
-    const tocSection = document.querySelector('.sidebar-section.toc');
-    if (!tocSection) {
+function pulseHeadingTarget(target) {
+    if (!target || prefersReducedMotion()) {
         return;
     }
+    const heading = target.matches('h1, h2, h3, h4, h5, h6')
+        ? target
+        : target.querySelector('h1, h2, h3, h4, h5, h6') || target;
+    heading.classList.remove('heading-highlight');
+    void heading.offsetWidth;
+    heading.classList.add('heading-highlight');
+    window.setTimeout(() => heading.classList.remove('heading-highlight'), 1150);
+}
 
-    const tocList = tocSection.querySelector('.toc-list');
+function initContentOverview() {
+    const tocSection = document.querySelector('.sidebar-section.toc');
+    const drawerTocSection = document.querySelector('[data-drawer-toc]');
     const contentRoot = document.querySelector('.single-post-content');
 
-    if (!tocList || !contentRoot) {
-        tocSection.setAttribute('hidden', '');
+    if (!contentRoot) {
+        tocSection?.setAttribute('hidden', '');
+        drawerTocSection?.setAttribute('hidden', '');
         return;
     }
 
@@ -1931,34 +2714,252 @@ function initContentOverview() {
             return {
                 id: section.id,
                 title,
+                element: section,
             };
         })
         .filter(Boolean);
 
     if (!entries.length) {
-        tocSection.setAttribute('hidden', '');
+        tocSection?.setAttribute('hidden', '');
+        drawerTocSection?.setAttribute('hidden', '');
         return;
     }
 
-    tocSection.removeAttribute('hidden');
-    tocList.innerHTML = '';
+    const desktopTocList = tocSection?.querySelector('.toc-list');
+    const drawerTocList = drawerTocSection?.querySelector('[data-drawer-toc-list]');
+    const tocIndicator = tocSection?.querySelector('.toc-indicator');
 
-    entries.forEach(({ id, title }) => {
-        const li = document.createElement('li');
-        const link = document.createElement('a');
-        link.href = `#${id}`;
-        link.textContent = title;
-        li.appendChild(link);
-        tocList.appendChild(li);
+    const populateTocList = (listEl, { closeOnClick = false } = {}) => {
+        if (!listEl) {
+            return;
+        }
+        listEl.innerHTML = '';
+        entries.forEach(({ id, title, element }) => {
+            const li = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = `#${id}`;
+            link.textContent = title;
+            link.dataset.tocTarget = id;
+            link.addEventListener('click', (event) => {
+                if (!isPlainLeftClick(event)) {
+                    return;
+                }
+                event.preventDefault();
+                if (closeOnClick) {
+                    closeMobileDrawer();
+                }
+                element.scrollIntoView({ behavior: getScrollBehavior(), block: 'start' });
+                pulseHeadingTarget(element);
+                window.history.replaceState({}, '', `#${encodeURIComponent(id)}`);
+                setActiveTocId(id);
+            });
+            li.appendChild(link);
+            listEl.appendChild(li);
+        });
+    };
+
+    let lastActiveTocId = null;
+    let sectionOffsets = [];
+
+    const measureSectionOffsets = () => {
+        const scrollY = window.scrollY;
+        sectionOffsets = entries.map((entry) => entry.element.getBoundingClientRect().top + scrollY);
+    };
+
+    const setActiveTocId = (activeId) => {
+        if (activeId === lastActiveTocId) {
+            return;
+        }
+        lastActiveTocId = activeId;
+
+        const allLinks = document.querySelectorAll('[data-toc-target]');
+        allLinks.forEach((link) => {
+            const isActive = link.dataset.tocTarget === activeId;
+            link.classList.toggle('is-active', isActive);
+            if (isActive) {
+                link.setAttribute('aria-current', 'location');
+            } else {
+                link.removeAttribute('aria-current');
+            }
+        });
+
+        if (tocIndicator && desktopTocList) {
+            const activeDesktopLink = desktopTocList.querySelector('a.is-active');
+            if (activeDesktopLink) {
+                const top = activeDesktopLink.offsetTop + 3;
+                const scaleY = Math.max(14, activeDesktopLink.offsetHeight - 6) / 20;
+                tocIndicator.style.transform = `translate3d(0, ${top}px, 0) scaleY(${scaleY.toFixed(4)})`;
+                tocIndicator.classList.add('is-visible');
+            } else {
+                tocIndicator.classList.remove('is-visible');
+            }
+        }
+    };
+
+    if (tocSection && desktopTocList) {
+        tocSection.removeAttribute('hidden');
+        populateTocList(desktopTocList, { closeOnClick: false });
+    }
+    if (drawerTocSection && drawerTocList) {
+        drawerTocSection.removeAttribute('hidden');
+        populateTocList(drawerTocList, { closeOnClick: true });
+    }
+
+    const syncActiveSection = () => {
+        if (!sectionOffsets.length) {
+            measureSectionOffsets();
+        }
+        const nearBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 24;
+        if (nearBottom) {
+            setActiveTocId(entries[entries.length - 1].id);
+            return;
+        }
+
+        const targetY = window.scrollY + 110;
+        let low = 0;
+        let high = sectionOffsets.length - 1;
+        let activeIndex = 0;
+        while (low <= high) {
+            const mid = (low + high) >> 1;
+            if (sectionOffsets[mid] <= targetY) {
+                activeIndex = mid;
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        setActiveTocId(entries[activeIndex].id);
+    };
+
+    if (activeTocSyncHandler) {
+        window.removeEventListener('scroll', activeTocSyncHandler);
+    }
+
+    let rafScheduled = false;
+    activeTocSyncHandler = () => {
+        if (rafScheduled) {
+            return;
+        }
+        rafScheduled = true;
+        window.requestAnimationFrame(() => {
+            rafScheduled = false;
+            syncActiveSection();
+        });
+    };
+
+    if (typeof ResizeObserver === 'function') {
+        const contentObserver = new ResizeObserver(() => {
+            measureSectionOffsets();
+            syncActiveSection();
+        });
+        contentObserver.observe(contentRoot);
+    }
+    window.addEventListener('resize', () => {
+        measureSectionOffsets();
+        syncActiveSection();
+    }, { passive: true });
+    window.addEventListener('scroll', activeTocSyncHandler, { passive: true });
+    window.requestAnimationFrame(() => {
+        measureSectionOffsets();
+        syncActiveSection();
     });
+}
+
+function initHeadingAnchors() {
+    const contentRoot = document.querySelector('.single-post-content');
+    if (!contentRoot) {
+        return;
+    }
+
+    contentRoot.querySelectorAll('section[id]').forEach((section) => {
+        const heading = section.querySelector(':scope > h2, :scope > h3');
+        if (!heading || heading.querySelector('.heading-copy-btn')) {
+            return;
+        }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'heading-copy-btn';
+        btn.setAttribute('aria-label', '复制本节链接');
+        btn.title = '复制本节链接';
+        btn.innerHTML = `
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+            <span></span>
+        `;
+
+        btn.addEventListener('click', async () => {
+            const url = new URL(window.location.href);
+            url.hash = section.id;
+            const labelEl = btn.querySelector('span');
+            const prevTimer = copyResetTimers.get(btn);
+            if (prevTimer) {
+                window.clearTimeout(prevTimer);
+            }
+            try {
+                await writeClipboard(url.toString());
+                window.history.replaceState({}, '', `#${encodeURIComponent(section.id)}`);
+                btn.classList.add('copied');
+                if (labelEl) {
+                    labelEl.textContent = '已复制';
+                }
+            } catch (error) {
+                console.error('复制章节链接失败', error);
+            }
+            const timer = window.setTimeout(() => {
+                btn.classList.remove('copied');
+                if (labelEl) {
+                    labelEl.textContent = '';
+                }
+                copyResetTimers.delete(btn);
+            }, 1500);
+            copyResetTimers.set(btn, timer);
+        });
+
+        heading.appendChild(btn);
+    });
+}
+
+function initReadingProgress() {
+    if (!document.querySelector('.single-post-content')) {
+        return;
+    }
+    if (document.querySelector('.reading-progress')) {
+        return;
+    }
+
+    const bar = document.createElement('div');
+    bar.className = 'reading-progress';
+    bar.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(bar);
+
+    let rafScheduled = false;
+    const update = () => {
+        rafScheduled = false;
+        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+        bar.style.transform = `scaleX(${progress.toFixed(4)})`;
+        bar.classList.toggle('is-active', window.scrollY > 40);
+    };
+
+    const schedule = () => {
+        if (rafScheduled) {
+            return;
+        }
+        rafScheduled = true;
+        window.requestAnimationFrame(update);
+    };
+
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    update();
 }
 
 function extractHeadingText(heading) {
     const clone = heading.cloneNode(true);
-    const anchors = clone.querySelectorAll('.section-anchor');
-    anchors.forEach((anchor) => anchor.remove());
-    const text = clone.textContent.trim();
-    return text;
+    clone.querySelectorAll('.section-anchor, .heading-copy-btn').forEach((node) => node.remove());
+    return clone.textContent.trim();
 }
 
 function computeRootPrefix() {
@@ -1976,59 +2977,67 @@ function computeRootPrefix() {
 function initSmoothScroll() {
     const links = document.querySelectorAll('a[href^="#"]');
     links.forEach((link) => {
+        if (link.dataset.tocTarget || link.dataset.smoothBound === 'true') {
+            return;
+        }
+        link.dataset.smoothBound = 'true';
         link.addEventListener('click', function (e) {
-            const target = document.querySelector(this.getAttribute('href'));
+            const href = this.getAttribute('href');
+            if (!href || href === '#') {
+                return;
+            }
+            const target = document.getElementById(decodeURIComponent(href.slice(1)));
             if (target) {
                 e.preventDefault();
                 target.scrollIntoView({ behavior: getScrollBehavior() });
+                pulseHeadingTarget(target);
             }
         });
     });
 }
 
 function initBackToTop() {
+    if (document.querySelector('.back-to-top')) {
+        return;
+    }
+
     const backToTop = document.createElement('button');
     backToTop.className = 'back-to-top';
     backToTop.type = 'button';
     backToTop.setAttribute('aria-label', '返回顶部');
-    backToTop.innerHTML = '↑';
-    backToTop.style.cssText = `
-        position: fixed;
-        bottom: 30px;
-        right: 30px;
-        width: 40px;
-        height: 40px;
-        background-color: #4183c4;
-        color: white;
-        border: 1px solid #ddd;
-        border-radius: 2px;
-    font-size: 16px;
-        cursor: pointer;
-        opacity: 0;
-        transition: opacity 0.3s ease;
-        z-index: 999;
-        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+    backToTop.setAttribute('aria-hidden', 'true');
+    backToTop.title = '返回顶部';
+    backToTop.tabIndex = -1;
+    backToTop.innerHTML = `
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m18 15-6-6-6 6"></path>
+        </svg>
     `;
 
     document.body.appendChild(backToTop);
 
-    window.addEventListener('scroll', function () {
-        backToTop.style.opacity = window.scrollY > 300 ? '0.7' : '0';
-    });
+    let rafScheduled = false;
+    const syncVisibility = () => {
+        rafScheduled = false;
+        const shouldShow = window.scrollY > 360;
+        backToTop.classList.toggle('is-visible', shouldShow);
+        backToTop.setAttribute('aria-hidden', String(!shouldShow));
+        backToTop.tabIndex = shouldShow ? 0 : -1;
+    };
 
-    backToTop.addEventListener('click', function () {
+    window.addEventListener('scroll', () => {
+        if (rafScheduled) {
+            return;
+        }
+        rafScheduled = true;
+        window.requestAnimationFrame(syncVisibility);
+    }, { passive: true });
+
+    backToTop.addEventListener('click', () => {
         window.scrollTo({ top: 0, behavior: getScrollBehavior() });
     });
 
-    backToTop.addEventListener('mouseenter', function () {
-        this.style.opacity = '1';
-    });
-
-    backToTop.addEventListener('mouseleave', function () {
-        if (window.scrollY > 300) {
-            this.style.opacity = '0.7';
-        }
-    });
+    syncVisibility();
 }
 
 function initPdfDownload() {
@@ -2044,8 +3053,8 @@ function initPdfDownload() {
         button.type = 'button';
         button.className = 'download-pdf-btn';
         button.dataset.downloadPdf = '';
-        button.setAttribute('aria-label', '将本文保存为 PDF');
-        button.title = '下载 PDF';
+        button.setAttribute('aria-label', '打印或导出为 PDF');
+        button.title = '打印 / 导出 PDF';
         postMeta.appendChild(button);
     }
     if (button.dataset.pdfReady === 'true') {
@@ -2066,50 +3075,56 @@ document.addEventListener('DOMContentLoaded', async () => {
     const initialCategory = getCategoryFilter();
     const initialTag = getTagFilter();
     await injectPartials(rootPrefix);
+    initThemeControls();
     initFooterYear();
+    bindHomeLinks(rootPrefix);
     initMobileDrawer(rootPrefix);
 
-    // For non-index pages, prepare post navigation data before rendering components
     const listContainer = document.querySelector('[data-post-list]');
     if (!listContainer) {
-        // Not on index page, initialize post navigation data first
         await initPostNavigation(rootPrefix);
     }
 
     await renderComponents(rootPrefix);
     fixPostMetaLinks(rootPrefix);
-
-    // Initialize category nav and tag cloud (will be called again in initIndexPage if on index page)
-    await initCategoryNav(rootPrefix, undefined, initialCategory);
-    await initTagCloud(rootPrefix, undefined, initialTag);
-
     initSidebarSearch(rootPrefix);
-    await initIndexPage(rootPrefix); // This handles random posts for index page
 
-    // For non-index pages (like single post pages), initialize sidebar posts here
-    if (!listContainer) {
-        // Not on index page, so show recent posts in sidebar
-        await initRecentPosts(rootPrefix);
+    if (listContainer) {
+        await initIndexPage(rootPrefix, { animateList: true });
+        await initRecentPosts(rootPrefix, cachedPostList);
+        window.addEventListener('popstate', () => {
+            cancelPendingLiveSearch();
+            syncAllSearchInputs(getSearchQuery());
+            initIndexPage(rootPrefix, { animateList: true });
+        });
+    } else {
+        const posts = await loadAndCachePosts(rootPrefix).catch(() => []);
+        await initCategoryNav(rootPrefix, posts, initialCategory);
+        await initCategoryList(rootPrefix, posts, initialCategory);
+        await initTagCloud(rootPrefix, posts, initialTag);
+        await initRecentPosts(rootPrefix, posts);
+
+        enhanceResponsiveTables(document.body);
+        enhanceCodeBlocks(document.body);
+        initScrollShadows(document.body);
+        await highlightCodeBlocks(document.body);
+        await typesetMath(document.body);
+        initHeadingAnchors();
+        initContentOverview();
+        initReadingProgress();
     }
 
-    const postList = document.querySelector('[data-post-list]');
-    enhanceResponsiveTables(postList || document.body);
-    await typesetMath(postList || document.body);
-    enhanceCodeBlocks(document.body);
-    await highlightCodeBlocks(document.body);
-    initContentOverview();
     initResponsiveMath();
     initPdfDownload();
     initSmoothScroll();
     initBackToTop();
-    console.log('慢变量博客已加载完成！');
 });
 
 document.addEventListener('click', (event) => {
     handleCodeCopyClick(event);
 });
 
-async function initCategoryList(rootPrefix, postsArg) {
+async function initCategoryList(rootPrefix, postsArg, activeCategory = getCategoryFilter()) {
     const list = document.querySelector('[data-category-list]');
     if (!list) {
         return;
@@ -2125,51 +3140,59 @@ async function initCategoryList(rootPrefix, postsArg) {
         }
     }
 
-    const counts = new Map();
-    (posts || []).forEach((post) => {
-        const categories = Array.isArray(post?.categories) ? post.categories : [];
-        categories.forEach((category) => {
-            const displayName = String(category || '').trim();
-            if (!displayName) {
-                return;
-            }
-            const key = normalizeCategoryValue(displayName);
-            if (!counts.has(key)) {
-                counts.set(key, { name: displayName, count: 0 });
-            }
-            counts.get(key).count += 1;
-        });
-    });
+    const entries = getOrderedCategoryEntries(posts);
+    const activeNormalized = normalizeCategoryValue(activeCategory);
+    const isShowingAllPosts = !activeNormalized && !getTagFilter() && !getSearchQuery();
 
-    const entries = Array.from(counts.values()).sort((a, b) => {
-        if (b.count !== a.count) {
-            return b.count - a.count;
-        }
-        return a.name.localeCompare(b.name, 'zh-Hans');
-    });
+    if (list.dataset.initialized === 'true') {
+        list.querySelectorAll('a[data-category]').forEach((a) => {
+            const cat = a.dataset.category;
+            const isActive = cat === 'all'
+                ? isShowingAllPosts
+                : Boolean(activeNormalized) && cat === activeNormalized;
+            a.classList.toggle('active', isActive);
+            if (isActive) {
+                a.setAttribute('aria-current', 'page');
+            } else {
+                a.removeAttribute('aria-current');
+            }
+        });
+        return;
+    }
 
     list.innerHTML = '';
 
-    const appendItem = (label, value) => {
+    const appendItem = (label, value, count, isActive) => {
         const li = document.createElement('li');
         const a = document.createElement('a');
         a.href = buildCategoryHref(rootPrefix, value);
-        a.textContent = label;
+        a.dataset.category = value ? normalizeCategoryValue(value) : 'all';
+        a.innerHTML = `<span>${escapeHtml(label)}</span><span class="drawer-cat-count">${count}</span>`;
+        if (isActive) {
+            a.classList.add('active');
+            a.setAttribute('aria-current', 'page');
+        }
         a.addEventListener('click', async (event) => {
+            if (!isPlainLeftClick(event)) {
+                return;
+            }
             event.preventDefault();
             const targetUrl = buildCategoryHref(rootPrefix, value);
             const listContainer = document.querySelector('[data-post-list]');
             if (listContainer) {
+                cancelPendingLiveSearch();
                 if (!value) {
-                    window.location.assign(targetUrl);
-                    return;
+                    resetIndexQueryParams({ push: true });
+                    syncAllSearchInputs('');
                 } else {
-                    updateCategoryQueryParam(value);
-                    updateSearchQueryParam('');
+                    const current = normalizeCategoryValue(getCategoryFilter());
+                    const clicked = normalizeCategoryValue(value);
+                    const nextCategory = current === clicked ? '' : value;
+                    updateCategoryQueryParam(nextCategory, { push: true });
+                    syncAllSearchInputs('');
                 }
-                await initIndexPage(rootPrefix);
                 closeMobileDrawer();
-                window.scrollTo({ top: 0, behavior: getScrollBehavior() });
+                await navigateIndexState(rootPrefix, { animateList: true, scrollTop: true });
             } else {
                 window.location.href = targetUrl;
             }
@@ -2178,8 +3201,13 @@ async function initCategoryList(rootPrefix, postsArg) {
         list.appendChild(li);
     };
 
-    appendItem('全部文章', '');
-    entries.forEach(({ name }) => appendItem(name, name));
+    appendItem('全部文章', '', Array.isArray(posts) ? posts.length : 0, isShowingAllPosts);
+    entries.forEach(({ name, count }) => {
+        const isActive = Boolean(activeNormalized) && normalizeCategoryValue(name) === activeNormalized;
+        appendItem(name, name, count, isActive);
+    });
+
+    list.dataset.initialized = 'true';
 }
 
 function initMobileDrawer(rootPrefix) {
@@ -2192,36 +3220,206 @@ function initMobileDrawer(rootPrefix) {
     }
 
     let previouslyFocused = null;
+    let isOpen = false;
+    let closeTimer = null;
+    let openRaf = null;
 
     const getFocusableElements = () => Array.from(drawer.querySelectorAll(
         'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    )).filter((element) => !element.hasAttribute('hidden'));
+    )).filter((element) => !element.hasAttribute('hidden') && element.offsetParent !== null);
 
-    const open = () => {
-        previouslyFocused = document.activeElement;
-        drawer.classList.add('open');
+    const finalizeClose = () => {
+        if (isOpen) {
+            return;
+        }
+        drawer.setAttribute('hidden', '');
+        backdrop.setAttribute('hidden', '');
+        drawer.style.removeProperty('transform');
+        backdrop.style.removeProperty('opacity');
+        document.body.style.overflow = '';
+    };
+
+    const open = ({ focusSearch = false } = {}) => {
+        window.clearTimeout(closeTimer);
+        if (openRaf) {
+            window.cancelAnimationFrame(openRaf);
+            openRaf = null;
+        }
+
+        if (!isOpen) {
+            previouslyFocused = document.activeElement;
+        }
+        isOpen = true;
+
+        drawer.classList.remove('is-dragging');
+        backdrop.classList.remove('is-dragging');
+        drawer.style.removeProperty('transform');
+        backdrop.style.removeProperty('opacity');
         drawer.removeAttribute('hidden');
         backdrop.removeAttribute('hidden');
         document.body.style.overflow = 'hidden';
         btn.setAttribute('aria-expanded', 'true');
-        const focusable = getFocusableElements();
-        (focusable[0] || drawer).focus();
+        void drawer.offsetWidth;
+
+        openRaf = window.requestAnimationFrame(() => {
+            openRaf = null;
+            if (!isOpen) {
+                return;
+            }
+            drawer.classList.add('open');
+            backdrop.classList.add('is-open');
+
+            if (focusSearch) {
+                const drawerInput = drawer.querySelector('[data-search-input]');
+                drawerInput?.focus({ preventScroll: true });
+                return;
+            }
+            const focusable = getFocusableElements();
+            (focusable[0] || drawer).focus({ preventScroll: true });
+        });
     };
 
     const close = () => {
+        if (!isOpen && drawer.hasAttribute('hidden')) {
+            return;
+        }
+        isOpen = false;
+        if (openRaf) {
+            window.cancelAnimationFrame(openRaf);
+            openRaf = null;
+        }
+        window.clearTimeout(closeTimer);
+
+        drawer.classList.remove('is-dragging');
+        backdrop.classList.remove('is-dragging');
+        drawer.style.removeProperty('transform');
+        backdrop.style.removeProperty('opacity');
         drawer.classList.remove('open');
-        drawer.setAttribute('hidden', '');
-        backdrop.setAttribute('hidden', '');
-        document.body.style.overflow = '';
+        backdrop.classList.remove('is-open');
         btn.setAttribute('aria-expanded', 'false');
+
+        if (prefersReducedMotion()) {
+            finalizeClose();
+        } else {
+            const onEnd = (event) => {
+                if (event.target !== drawer || event.propertyName !== 'transform') {
+                    return;
+                }
+                drawer.removeEventListener('transitionend', onEnd);
+                window.clearTimeout(closeTimer);
+                finalizeClose();
+            };
+            drawer.addEventListener('transitionend', onEnd);
+            closeTimer = window.setTimeout(() => {
+                drawer.removeEventListener('transitionend', onEnd);
+                finalizeClose();
+            }, 300);
+        }
+
         if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-            previouslyFocused.focus();
+            previouslyFocused.focus({ preventScroll: true });
         }
     };
+
+    // 移动端抽屉 1:1 跟手右滑关闭（可随时打断）
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchStartTime = 0;
+    let dragging = false;
+    let dragOffsetX = 0;
+    let trackingTouch = false;
+
+    drawer.addEventListener('touchstart', (event) => {
+        if (!isOpen || event.touches.length !== 1) {
+            return;
+        }
+        const touch = event.touches[0];
+        touchStartX = touch.clientX;
+        touchStartY = touch.clientY;
+        touchStartTime = performance.now();
+        dragging = false;
+        dragOffsetX = 0;
+        trackingTouch = true;
+    }, { passive: true });
+
+    drawer.addEventListener('touchmove', (event) => {
+        if (!trackingTouch || !isOpen || event.touches.length !== 1) {
+            return;
+        }
+        const touch = event.touches[0];
+        const dx = touch.clientX - touchStartX;
+        const dy = touch.clientY - touchStartY;
+
+        if (!dragging) {
+            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+                trackingTouch = false;
+                return;
+            }
+            if (dx > 8 && dx > Math.abs(dy) * 1.15) {
+                dragging = true;
+                drawer.classList.add('is-dragging');
+                backdrop.classList.add('is-dragging');
+            } else {
+                return;
+            }
+        }
+
+        dragOffsetX = Math.max(0, dx);
+        const width = Math.max(1, drawer.offsetWidth || 320);
+        const ratio = Math.min(1, dragOffsetX / width);
+        drawer.style.transform = `translate3d(${dragOffsetX}px, 0, 0)`;
+        backdrop.style.opacity = String(Math.max(0, 1 - ratio));
+    }, { passive: true });
+
+    const finishDrag = () => {
+        if (!trackingTouch) {
+            return;
+        }
+        trackingTouch = false;
+        if (!dragging) {
+            return;
+        }
+        dragging = false;
+        const width = Math.max(1, drawer.offsetWidth || 320);
+        const elapsed = Math.max(1, performance.now() - touchStartTime);
+        const velocity = dragOffsetX / elapsed;
+        const shouldClose = dragOffsetX > width * 0.3 || velocity > 0.45;
+
+        drawer.classList.remove('is-dragging');
+        backdrop.classList.remove('is-dragging');
+
+        if (shouldClose) {
+            close();
+        } else {
+            drawer.style.removeProperty('transform');
+            backdrop.style.removeProperty('opacity');
+        }
+    };
+
+    drawer.addEventListener('touchend', finishDrag, { passive: true });
+    drawer.addEventListener('touchcancel', finishDrag, { passive: true });
+
+    mobileDrawerOpenHandler = open;
     mobileDrawerCloseHandler = close;
 
+    if (typeof window !== 'undefined' && window.matchMedia) {
+        const desktopMq = window.matchMedia('(min-width: 769px)');
+        const onDesktopEnter = (event) => {
+            if (event.matches && isOpen) {
+                close();
+            }
+        };
+        if (typeof desktopMq.addEventListener === 'function') {
+            desktopMq.addEventListener('change', onDesktopEnter);
+        }
+    }
+
     btn.addEventListener('click', () => {
-        open();
+        if (isOpen) {
+            close();
+        } else {
+            open();
+        }
     });
     closeBtn.addEventListener('click', () => {
         close();
@@ -2254,9 +3452,6 @@ function initMobileDrawer(rootPrefix) {
             first.focus();
         }
     });
-
-    initCategoryList(rootPrefix);
-    initRecentPosts(rootPrefix);
 }
 
 function closeMobileDrawer() {
@@ -2270,6 +3465,7 @@ function closeMobileDrawer() {
         return;
     }
     drawer.classList.remove('open');
+    backdrop.classList.remove('is-open');
     drawer.setAttribute('hidden', '');
     backdrop.setAttribute('hidden', '');
     document.body.style.overflow = '';
