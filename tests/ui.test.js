@@ -124,11 +124,20 @@ test('stale asynchronous index renders cannot overwrite the latest filter state'
     assert.match(script, /if \(!isCurrentRender\(\)\) \{\s*return;/);
 });
 
-test('motion system defines unified curves, screen-scoped dark mode, reduced-motion, and GPU-only transitions', () => {
+test('the blog and editor follow the system color scheme without a saved override', () => {
+    const editorStyles = fs.readFileSync(path.join(ROOT, 'editor/editor.css'), 'utf8');
+    for (const css of [styles, editorStyles]) {
+        assert.match(css, /@media screen and \(prefers-color-scheme: dark\)/);
+        assert.doesNotMatch(css, /\[data-theme=/);
+    }
+    for (const file of ['editor/index.html', 'editor/editor.js']) {
+        assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /blog-theme|theme-toggle-btn/);
+    }
+});
+
+test('motion system defines unified curves, reduced motion, and GPU-only transitions', () => {
     assert.match(styles, /--ease-spring:/);
     assert.match(styles, /--dur-micro:/);
-    assert.match(styles, /@media screen and \(prefers-color-scheme: dark\)/);
-    assert.doesNotMatch(styles, /\[data-theme=/);
     assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
     assert.doesNotMatch(styles, /transition:\s*all\b/);
     assert.doesNotMatch(styles, /\.recent-posts a:hover\s*\{[^}]*padding-left:/s);
@@ -218,7 +227,7 @@ test('build-site prerenders full post safely, preserving body, entities, externa
     assert.match(out, /script\.js\?v=abc123/);
 
     const $post = cheerio.load(out);
-    const editLink = $post('.post-meta a[aria-label="编辑文章"]');
+    const editLink = $post('.post-header-aside a[aria-label="编辑文章"]');
     assert.equal(editLink.attr('href'), '../edit/?slug=demo');
     assert.ok(editLink.next().is('[data-download-pdf]'));
 

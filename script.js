@@ -188,7 +188,7 @@ function fixPostMetaLinks(rootPrefix) {
         return;
     }
 
-    const editLink = postMeta.querySelector('.edit-post-btn[hidden]');
+    const editLink = postMeta.closest('.post-header')?.querySelector('.edit-post-btn[hidden]');
     if (editLink && metadata.slug) {
         editLink.href = `${rootPrefix}edit/?slug=${encodeURIComponent(metadata.slug)}`;
         editLink.hidden = false;
@@ -3683,12 +3683,12 @@ function initBackToTop() {
 
 function initPdfDownload() {
     const metadata = document.getElementById('post-metadata');
-    const postMeta = document.querySelector('.post > .post-header .post-meta');
-    if (!metadata || !postMeta) {
+    const header = document.querySelector('.post > .post-header');
+    if (!metadata || !header) {
         return;
     }
 
-    let button = postMeta.querySelector('[data-download-pdf]');
+    let button = header.querySelector('[data-download-pdf]');
     if (!button) {
         button = document.createElement('button');
         button.type = 'button';
@@ -3696,7 +3696,7 @@ function initPdfDownload() {
         button.dataset.downloadPdf = '';
         button.setAttribute('aria-label', '打印或导出为 PDF');
         button.title = '打印 / 导出 PDF';
-        postMeta.appendChild(button);
+        (header.querySelector('.post-actions') || header.querySelector('.post-meta') || header).appendChild(button);
     }
     if (button.dataset.pdfReady === 'true') {
         return;

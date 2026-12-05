@@ -1043,72 +1043,72 @@ mjx-container[display="true"] {
 
 /* 文章头部组件 - 可复用 */
 .post-header {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    container: post-header / inline-size;
+    --post-action-size: 24px;
+    --post-title-size: 17.5px;
+    --post-meta-line: max(24px, calc(1.6 * var(--article-aux-font-size)));
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    column-gap: 10px;
     margin: 0 0 16px 0;
     padding: 9px 12px;
     border-radius: 4px;
     background-color: var(--post-header-bg);
-    --badge-height: 38px;
     transition: background-color var(--dur-micro) var(--ease-standard);
 }
 
-.post-date-badge {
-    width: 38px;
-    height: var(--badge-height);
-    border-radius: 3px;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    background: none;
-    transition: transform var(--dur-state) var(--ease-spring);
+.post-header:has(h1.post-title) {
+    --post-title-size: 19px;
 }
 
-.post:hover .post-date-badge {
-    transform: translateY(-1px);
+.post-header-aside,
+.post-header-content {
+    display: contents;
+}
+
+.post-date-badge {
+    grid-area: 1 / 1 / 3;
+    display: grid;
+    align-self: start;
+    grid-template-rows: minmax(1.35em, auto) minmax(var(--post-meta-line), auto);
+    font-size: var(--post-title-size);
+    min-width: calc(2 * var(--post-action-size));
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.badge-day,
+.badge-month {
+    display: grid;
+    place-items: center;
+    font-family: Georgia, "Times New Roman", Times, sans-serif;
+    font-weight: bold;
+    line-height: 1.35;
 }
 
 .badge-day {
     background-color: var(--badge-day-bg);
     color: #fff;
-    font-family: Georgia, "Times New Roman", Times, sans-serif;
     font-size: 15px;
-    font-weight: bold;
-    line-height: 20px;
-    text-align: center;
-    height: 20px;
     font-variant-numeric: lining-nums;
 }
 
 .badge-month {
     background-color: var(--badge-month-bg);
     color: var(--badge-month-ink);
-    font-family: Georgia, "Times New Roman", Times, sans-serif;
     font-size: 10.5px;
-    font-weight: bold;
     text-transform: uppercase;
-    text-align: center;
-    line-height: 18px;
-    height: 18px;
 }
 
-/* 标题和元信息容器 */
-.post-header-content {
-    flex: 1;
+.post-header-content > :first-child {
+    grid-area: 1 / 2 / auto / -1;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    min-height: var(--badge-height);
-    height: auto;
 }
 
 .post-title {
-    font-size: 17.5px;
+    font-size: var(--post-title-size);
     margin: 0;
-    line-height: 22px;
+    line-height: 1.35;
     font-weight: 700;
     color: var(--accent-orange);
     white-space: nowrap;
@@ -1117,9 +1117,8 @@ mjx-container[display="true"] {
 }
 
 h1.post-title {
-    font-size: 19px;
-    line-height: 1.35;
     white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .post-title a:link,
@@ -1137,14 +1136,78 @@ h1.post-title {
 }
 
 .post-meta {
-    color: var(--ink-subtle);
-    font-size: var(--article-aux-font-size);
-    margin: 0;
-    line-height: 19px;
+    grid-area: 2 / 2;
     display: flex;
     align-items: center;
+    align-content: center;
     flex-wrap: wrap;
-    column-gap: 4px;
+    min-width: 0;
+    min-block-size: var(--post-meta-line);
+    gap: 2px 1em;
+    color: var(--ink-subtle);
+    font-size: var(--article-aux-font-size);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.post-meta .meta-divider {
+    display: none;
+}
+
+.post-meta:empty {
+    display: none;
+}
+
+.post-meta .meta-item a {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: top;
+}
+
+/* 窄栏中，日期和操作在左侧独立排布，标题、分类和标签在右侧自然换行。 */
+@container post-header (max-width: 24rem) {
+    .post-header-aside {
+        grid-area: 1 / 1 / 3;
+        display: grid;
+        align-self: start;
+        gap: 2px;
+    }
+
+    .post-date-badge {
+        grid-area: auto;
+        grid-template: auto auto / auto;
+    }
+
+    .badge-day,
+    .badge-month {
+        padding: 1px 4px;
+    }
+
+    .post-header-content {
+        grid-area: 1 / 2 / 3 / -1;
+        display: block;
+        min-width: 0;
+    }
+
+    .post-header-content > :first-child {
+        white-space: normal;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+    }
+
+    .post-meta:not(:empty) {
+        margin-top: 4px;
+    }
+
+    .post-header-aside .post-actions {
+        grid-area: auto;
+        justify-content: center;
+        margin: 0;
+    }
+
+    .post-actions > :is(a, button) {
+        border-radius: 4px;
+    }
 }
 
 /* 文章内容区域 */
@@ -2176,9 +2239,10 @@ h1.post-title {
 }
 
 .post-actions {
+    grid-area: 2 / 3;
+    align-self: start;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
     margin-left: auto;
 }
 
@@ -2194,8 +2258,8 @@ h1.post-title {
 
 .edit-post-btn,
 .download-pdf-btn {
-    width: 24px;
-    height: 24px;
+    width: var(--post-action-size);
+    height: var(--post-action-size);
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -3743,7 +3807,7 @@ code {
     }
 
     .post-header {
-        --badge-height: 44px;
+        --post-title-size: 15px;
         padding: 8px;
     }
 
@@ -3765,19 +3829,8 @@ code {
         padding-left: 0;
     }
 
-    .post-date-badge {
-        width: 36px;
-        height: var(--badge-height);
-        font-size: 17px;
-    }
-
     .post-title {
-        font-size: 15px;
         white-space: normal;
-    }
-
-    .post-header-content {
-        height: auto;
     }
 
     .logo-img {
@@ -4001,6 +4054,8 @@ code {
     }
 
     .post-header {
+        container: none;
+        display: block;
         margin-bottom: 7mm;
         padding: 0;
         border: 0;
@@ -4012,10 +4067,6 @@ code {
 
     .post-date-badge {
         display: none;
-    }
-
-    .post-header-content {
-        min-height: 0;
     }
 
     .post-title {
