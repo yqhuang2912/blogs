@@ -373,4 +373,29 @@ test('Batch 2 guards stale search renders, retries failed index fetches, ranks p
     assert.equal(doc.body.style.overflow, 'hidden');
     ctx.releaseBodyScrollLock('mobile-drawer');
     assert.equal(doc.body.style.overflow, '');
+
+    // ensureMathJax 不应把未加载完成的纯配置对象误判为就绪；同时支持 (N)式 写法
+    assert.match(script, /\[（\(]\(\[0-9a-zA-Z\._-\]\+\)\[）\)\]\\s\*式/);
+    const timers = [];
+    const mathWin = {
+        MathJax: { tex: { inlineMath: [['$', '$']] } },
+        setTimeout(fn) { timers.push(fn); },
+    };
+    const mathDoc = {
+        getElementById: (id) => (id === 'MathJax-script' ? {} : null),
+        querySelector: () => null,
+        addEventListener() {},
+    };
+    const mathCtx = vm.createContext({ window: mathWin, document: mathDoc, console });
+    vm.runInContext(script, mathCtx);
+    let resolvedMathJax = null;
+    const readyPromise = mathCtx.ensureMathJax().then((mj) => { resolvedMathJax = mj; });
+    await Promise.resolve();
+    assert.equal(resolvedMathJax, null);
+    assert.equal(timers.length, 1);
+
+    mathWin.MathJax = { startup: { promise: Promise.resolve() }, typesetPromise: async () => {} };
+    timers.shift()();
+    await readyPromise;
+    assert.equal(typeof resolvedMathJax?.typesetPromise, 'function');
 });

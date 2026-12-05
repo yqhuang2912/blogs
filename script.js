@@ -2721,15 +2721,30 @@ async function ensureMathJax() {
 
     if (!mathJaxReadyPromise) {
         mathJaxReadyPromise = new Promise((resolve) => {
+            const hasMathJaxScript = typeof document !== 'undefined'
+                && Boolean(document.getElementById('MathJax-script') || document.querySelector('script[src*="mathjax"]'));
             const maxAttempts = 200;
             let attempts = 0;
 
             const poll = () => {
                 const mathJax = window.MathJax;
-                if (!mathJax) {
+                const isReady = Boolean(
+                    mathJax
+                    && (
+                        (mathJax.startup && mathJax.startup.promise)
+                        || typeof mathJax.typesetPromise === 'function'
+                        || (mathJax.Hub && typeof mathJax.Hub.Queue === 'function')
+                    ),
+                );
+
+                if (!isReady) {
+                    if (!mathJax && !hasMathJaxScript) {
+                        resolve(null);
+                        return;
+                    }
                     attempts += 1;
                     if (attempts >= maxAttempts) {
-                        console.warn('MathJax script not detected within timeout.');
+                        console.warn('MathJax script not ready within timeout.');
                         resolve(null);
                         return;
                     }
@@ -3015,7 +3030,7 @@ function initEquationReferences() {
         return;
     }
 
-    const refPattern = /(?:公式|式子?|损失函数|等式|方程)\s*[（(]([0-9a-zA-Z._-]+)[）)]/g;
+    const refPattern = /(?:(?:公式|式子?|损失函数|等式|方程)\s*[（(]([0-9a-zA-Z._-]+)[）)]|[（(]([0-9a-zA-Z._-]+)[）)]\s*式)/g;
     const skipTags = new Set(['A', 'BUTTON', 'CODE', 'PRE', 'SCRIPT', 'STYLE', 'MJX-CONTAINER', 'SVG', 'TEXTAREA']);
     const walker = document.createTreeWalker(contentRoot, NodeFilter.SHOW_TEXT);
     const candidates = [];
@@ -3051,8 +3066,8 @@ function initEquationReferences() {
         let replaced = false;
 
         while ((match = refPattern.exec(text)) !== null) {
-            const num = match[1];
-            if (!equationMap.has(num)) {
+            const num = (match[1] || match[2] || '').trim();
+            if (!num || !equationMap.has(num)) {
                 continue;
             }
             if (match.index > lastIndex) {
@@ -4408,15 +4423,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         enhanceResponsiveTables(document.body);
         enhanceCodeBlocks(document.body);
         initScrollShadows(document.body);
-        await highlightCodeBlocks(document.body);
-        await typesetMath(document.body);
-        initEquationReferences();
         initContentOverview();
         initHeadingAnchors();
         initReadingProgress();
         initReadingMeta();
         initRelatedPosts(rootPrefix, posts);
         initImageLightbox();
+
+        highlightCodeBlocks(document.body);
+        typesetMath(document.body).then(() => {
+            initEquationReferences();
+            initReadingMeta();
+        });
     }
 
     initResponsiveMath();
