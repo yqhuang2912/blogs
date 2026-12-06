@@ -290,6 +290,18 @@
                         <button type="button" class="ed-tbl-act is-danger" data-tbl-cmd="del-row" title="删除当前行">删行</button>
                         <button type="button" class="ed-tbl-act is-danger" data-tbl-cmd="del-col" title="删除当前列">删列</button>
                     </div>
+                    <div class="ed-table-bar" id="image-context-bar" role="toolbar" aria-label="图片尺寸快捷操作" hidden>
+                        <button type="button" class="ed-tbl-act is-primary" data-img-cmd="open-visual">调整尺寸</button>
+                        <span class="ed-fmt-sep" aria-hidden="true"></span>
+                        <button type="button" class="ed-tbl-act" data-img-cmd="size-260" title="设为小图（260px）">小</button>
+                        <button type="button" class="ed-tbl-act" data-img-cmd="size-440" title="设为中图（440px）">中</button>
+                        <button type="button" class="ed-tbl-act" data-img-cmd="size-600" title="设为大图（600px）">大</button>
+                        <button type="button" class="ed-tbl-act" data-img-cmd="size-auto" title="恢复自适应原宽">原宽</button>
+                        <span class="ed-fmt-sep" aria-hidden="true"></span>
+                        <button type="button" class="ed-tbl-act" data-img-cmd="step-down" aria-label="缩小 40px" title="缩小 40px">−</button>
+                        <span class="ed-img-bar-readout" id="image-bar-readout">自适应</span>
+                        <button type="button" class="ed-tbl-act" data-img-cmd="step-up" aria-label="放大 40px" title="放大 40px">+</button>
+                    </div>
                     <div class="ed-drop-overlay" id="drop-overlay" hidden>松手上传图片</div>
                 </section>
 
@@ -395,6 +407,59 @@
                 <button type="button" class="ed-primary-btn" id="table-editor-apply">应用到正文</button>
             </div>
             <div class="ed-nt-popover" id="table-handle-popover" role="menu" hidden></div>
+        </div>
+    </div>
+
+    <!-- 可视化图片尺寸编辑器（与表格编辑器同款体验，支持左右拖拽缩放与实时预览） -->
+    <div class="ed-modal-backdrop" id="image-editor-modal" hidden>
+        <div class="ed-modal ed-modal-image" role="dialog" aria-modal="true" aria-labelledby="image-editor-title">
+            <div class="ed-modal-head">
+                <h2 id="image-editor-title">调整图片尺寸</h2>
+                <button type="button" class="ed-icon-btn" data-close-image-modal aria-label="关闭图片尺寸编辑">×</button>
+            </div>
+            <div class="ed-modal-body">
+                <p class="ed-notes-table-hint">拖动图片左右边缘手柄、滑动滑块或选快捷比例；移动端会自动按屏幕等比缩放不溢出。</p>
+                <div class="ed-img-preview-stage" id="image-preview-stage">
+                    <div class="ed-img-preview-column">
+                        <figure class="ed-img-resize-box" id="image-resize-box">
+                            <button type="button" class="ed-img-drag-handle is-left" data-img-drag="left" aria-label="向左或向右拖动调整图片宽度" title="拖动调整宽度"></button>
+                            <img id="image-editor-preview" alt="">
+                            <button type="button" class="ed-img-drag-handle is-right" data-img-drag="right" aria-label="向左或向右拖动调整图片宽度" title="拖动调整宽度"></button>
+                            <figcaption id="image-editor-preview-caption" hidden></figcaption>
+                        </figure>
+                    </div>
+                </div>
+                <div class="ed-img-controls">
+                    <div class="ed-img-presets" role="group" aria-label="快捷尺寸">
+                        <button type="button" class="ed-tbl-act" data-img-preset="260">小 · 260px</button>
+                        <button type="button" class="ed-tbl-act" data-img-preset="440">中 · 440px</button>
+                        <button type="button" class="ed-tbl-act" data-img-preset="600">大 · 600px</button>
+                        <button type="button" class="ed-tbl-act" data-img-preset="auto">自适应原宽</button>
+                    </div>
+                    <div class="ed-img-slider-row">
+                        <input type="range" id="image-width-slider" min="80" max="1200" step="10" value="440" aria-label="图片显示宽度（像素）">
+                        <div class="ed-img-px-input-wrap">
+                            <input type="number" id="image-width-input" min="80" max="1200" step="10" placeholder="自适应" aria-label="自定义像素宽度">
+                            <span>px</span>
+                        </div>
+                        <span class="ed-img-ratio-badge" id="image-ratio-badge">原宽</span>
+                    </div>
+                </div>
+                <div class="ed-modal-row">
+                    <label class="ed-field">
+                        <span>图注（figcaption，留空不显示）</span>
+                        <input type="text" id="image-caption-input" autocomplete="off" placeholder="例如 图 1：训练过程示意图">
+                    </label>
+                    <label class="ed-field">
+                        <span>替代文本（alt）</span>
+                        <input type="text" id="image-alt-input" autocomplete="off" placeholder="用于无障碍与加载失败提示">
+                    </label>
+                </div>
+            </div>
+            <div class="ed-modal-foot">
+                <button type="button" class="ed-secondary-btn" data-close-image-modal>取消</button>
+                <button type="button" class="ed-primary-btn" id="image-editor-apply">应用到正文</button>
+            </div>
         </div>
     </div>
 

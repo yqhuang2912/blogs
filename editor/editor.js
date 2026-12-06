@@ -90,6 +90,18 @@
         notesTableHost: document.getElementById('notes-table-host'),
         tableEditorApply: document.getElementById('table-editor-apply'),
         tableHandlePopover: document.getElementById('table-handle-popover'),
+        imageContextBar: document.getElementById('image-context-bar'),
+        imageBarReadout: document.getElementById('image-bar-readout'),
+        imageEditorModal: document.getElementById('image-editor-modal'),
+        imageResizeBox: document.getElementById('image-resize-box'),
+        imageEditorPreview: document.getElementById('image-editor-preview'),
+        imageEditorPreviewCaption: document.getElementById('image-editor-preview-caption'),
+        imageWidthSlider: document.getElementById('image-width-slider'),
+        imageWidthInput: document.getElementById('image-width-input'),
+        imageRatioBadge: document.getElementById('image-ratio-badge'),
+        imageCaptionInput: document.getElementById('image-caption-input'),
+        imageAltInput: document.getElementById('image-alt-input'),
+        imageEditorApply: document.getElementById('image-editor-apply'),
         textarea: document.getElementById('markdown-input'),
         dropOverlay: document.getElementById('drop-overlay'),
         resizer: document.getElementById('pane-resizer'),
@@ -832,6 +844,7 @@
                 window.MathJax.typesetClear([els.previewContent]);
             }
             els.previewContent.innerHTML = data.html || '<p class="ed-preview-placeholder">暂无正文内容</p>';
+            syncPreviewImageAccessibility();
             els.statWords.textContent = `${data.wordCount} 字`;
             updatePreviewHeader();
 
@@ -2800,6 +2813,911 @@
         }
     }
 
+    // ==================== 图片尺寸解析 & 可视化拖拽调整（参考表格同款体验） ====================
+
+    const IMAGE_MIN_WIDTH = 80;
+    const IMAGE_MAX_WIDTH = 1200;
+    const IMAGE_COLUMN_REF_WIDTH = 660;
+
+    function decodeBasicHtmlEntities(value) {
+        return String(value ?? '')
+            .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+                const cp = Number.parseInt(hex, 16);
+                return Number.isFinite(cp) ? String.fromCodePoint(cp) : _;
+            })
+            .replace(/&#(\d+);/g, (_, dec) => {
+                const cp = Number.parseInt(dec, 10);
+                return Number.isFinite(cp) ? String.fromCodePoint(cp) : _;
+            })
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, '\'')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&amp;/g, '&');
+    }
+
+    function findHtmlTagEnd(src, startIdx) {
+        let quote = '';
+        for (let i = startIdx + 1; i < src.length; i += 1) {
+            const ch = src[i];
+            if (quote) {
+                if (ch === quote) quote = '';
+                continue;
+            }
+            if (ch === '"' || ch === '\'') {
+                quote = ch;
+                continue;
+            }
+            if (ch === '>') {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    function parseHtmlTagAttributes(tagText) {
+        const attrs = {};
+        const attrRe = /([A-Za-z_:][\w:.-]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+        const body = String(tagText ?? '').replace(/^<[A-Za-z0-9-]+/, '').replace(/\/?>$/, '');
+        let m;
+        while ((m = attrRe.exec(body)) !== null) {
+            const key = m[1].toLowerCase();
+            const val = m[2] ?? m[3] ?? m[4] ?? '';
+            attrs[key] = decodeBasicHtmlEntities(val);
+        }
+        return attrs;
+    }
+
+    function parsePositiveWidthAttr(raw) {
+        if (raw === undefined || raw === null || raw === '') {
+            return null;
+        }
+        const match = String(raw).trim().match(/^(\d+(?:\.\d+)?)(?:px)?$/i);
+        if (!match) {
+            return null;
+        }
+        const n = Math.round(Number.parseFloat(match[1]));
+        return Number.isFinite(n) && n >= IMAGE_MIN_WIDTH ? Math.min(IMAGE_MAX_WIDTH, n) : null;
+    }
+
+    function patchHtmlImgTag(rawImgTag, { widthDirty, width, altDirty, alt }) {
+        // 原位精准改写 <img> 属性，完整保留原有 src（含实体）、class、title 及其他自定义属性
+        const selfClosing = /\/\s*>$/.test(rawImgTag);
+        const body = rawImgTag.replace(/^<img\b/i, '').replace(/\/?>$/, '');
+        const attrRe = /([A-Za-z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+        const kept = [];
+        let hasAlt = false;
+        let hasWidth = false;
+        let m;
+        while ((m = attrRe.exec(body)) !== null) {
+            const name = m[1];
+            const lower = name.toLowerCase();
+            if (widthDirty && (lower === 'width' || lower === 'height')) {
+                if (lower === 'width' && width !== null && !hasWidth) {
+                    kept.push(`width="${width}"`);
+                    hasWidth = true;
+                }
+                continue;
+            }
+            if (altDirty && lower === 'alt') {
+                kept.push(`alt="${escapeHtml(alt)}"`);
+                hasAlt = true;
+                continue;
+            }
+            kept.push(m[0]);
+        }
+        if (altDirty && !hasAlt) {
+            kept.push(`alt="${escapeHtml(alt)}"`);
+        }
+        if (widthDirty && width !== null && !hasWidth) {
+            kept.push(`width="${width}"`);
+        }
+        const attrsStr = kept.length ? ` ${kept.join(' ')}` : '';
+        return `<img${attrsStr}${selfClosing ? ' />' : '>'}`;
+    }
+
+    function computeNonCodeRanges(source) {
+        // 标记围栏代码块、HTML 注释和同行行内代码反引号区间，避免误改示例里的 <img> 或 ![]()
+        const src = String(source ?? '');
+        const blocked = [];
+        const lines = src.split('\n');
+        let offset = 0;
+        let fence = '';
+        let fenceStart = -1;
+        let inComment = false;
+        let commentStart = -1;
+
+        for (let i = 0; i < lines.length; i += 1) {
+            const line = lines[i];
+            const lineStart = offset;
+            const lineEnd = offset + line.length;
+            offset = lineEnd + 1;
+
+            if (inComment) {
+                const endIdx = line.indexOf('-->');
+                if (endIdx !== -1) {
+                    blocked.push([commentStart, lineStart + endIdx + 3]);
+                    inComment = false;
+                }
+                continue;
+            }
+            const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (fenceMatch) {
+                const marker = fenceMatch[1];
+                if (!fence) {
+                    fence = marker[0].repeat(marker.length);
+                    fenceStart = lineStart;
+                    continue;
+                }
+                if (marker[0] === fence[0] && marker.length >= fence.length && !fenceMatch[2].trim()) {
+                    blocked.push([fenceStart, lineEnd]);
+                    fence = '';
+                    continue;
+                }
+            }
+            if (fence) {
+                continue;
+            }
+            // 同行 HTML 注释与行内反引号代码区间
+            let scan = 0;
+            while (scan < line.length) {
+                if (line[scan] === '`') {
+                    let ticks = 1;
+                    while (scan + ticks < line.length && line[scan + ticks] === '`') ticks += 1;
+                    const delim = '`'.repeat(ticks);
+                    const closeIdx = line.indexOf(delim, scan + ticks);
+                    if (closeIdx !== -1) {
+                        blocked.push([lineStart + scan, lineStart + closeIdx + ticks]);
+                        scan = closeIdx + ticks;
+                        continue;
+                    }
+                    scan += ticks;
+                    continue;
+                }
+                if (line.startsWith('<!--', scan)) {
+                    const closeIdx = line.indexOf('-->', scan + 4);
+                    if (closeIdx !== -1) {
+                        blocked.push([lineStart + scan, lineStart + closeIdx + 3]);
+                        scan = closeIdx + 3;
+                        continue;
+                    }
+                    inComment = true;
+                    commentStart = lineStart + scan;
+                    break;
+                }
+                scan += 1;
+            }
+        }
+        if (fence && fenceStart >= 0) {
+            blocked.push([fenceStart, src.length]);
+        }
+        if (inComment && commentStart >= 0) {
+            blocked.push([commentStart, src.length]);
+        }
+        return blocked;
+    }
+
+    function isOffsetInRanges(pos, ranges) {
+        for (let i = 0; i < ranges.length; i += 1) {
+            if (pos >= ranges[i][0] && pos < ranges[i][1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function findHtmlImgTagsInSlice(slice, baseOffset = 0) {
+        const results = [];
+        const openRe = /<img(?=\s|>|\/)/gi;
+        let m;
+        while ((m = openRe.exec(slice)) !== null) {
+            const endIdx = findHtmlTagEnd(slice, m.index);
+            if (endIdx === -1) break;
+            results.push({
+                start: baseOffset + m.index,
+                end: baseOffset + endIdx,
+                relStart: m.index,
+                relEnd: endIdx,
+                text: slice.slice(m.index, endIdx),
+            });
+            openRe.lastIndex = endIdx;
+        }
+        return results;
+    }
+
+    function scanMarkdownImageAt(src, startIdx) {
+        if (src[startIdx] !== '!' || src[startIdx + 1] !== '[') {
+            return null;
+        }
+        // 解析 [alt]，支持转义 \] 与成对嵌套方括号
+        let i = startIdx + 2;
+        let bracketDepth = 0;
+        let altRaw = '';
+        let closedBracket = -1;
+        while (i < src.length && src[i] !== '\n') {
+            const ch = src[i];
+            if (ch === '\\' && i + 1 < src.length) {
+                altRaw += src[i + 1];
+                i += 2;
+                continue;
+            }
+            if (ch === '[') {
+                bracketDepth += 1;
+                altRaw += ch;
+                i += 1;
+                continue;
+            }
+            if (ch === ']') {
+                if (bracketDepth === 0) {
+                    closedBracket = i;
+                    break;
+                }
+                bracketDepth -= 1;
+            }
+            altRaw += ch;
+            i += 1;
+        }
+        if (closedBracket === -1 || src[closedBracket + 1] !== '(') {
+            return null;
+        }
+
+        // 解析 (url "title")，支持 <url>、转义 \) 与成对括号（如 plot(1).png）
+        let j = closedBracket + 2;
+        while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j += 1;
+        let url = '';
+        if (src[j] === '<') {
+            j += 1;
+            const urlStart = j;
+            while (j < src.length && src[j] !== '>' && src[j] !== '\n') j += 1;
+            if (src[j] !== '>') return null;
+            url = src.slice(urlStart, j).trim();
+            j += 1;
+        } else {
+            let parenDepth = 0;
+            while (j < src.length && src[j] !== '\n') {
+                const ch = src[j];
+                if (ch === '\\' && j + 1 < src.length) {
+                    url += src[j + 1];
+                    j += 2;
+                    continue;
+                }
+                if (ch === ' ' || ch === '\t') {
+                    break;
+                }
+                if (ch === '(') {
+                    parenDepth += 1;
+                    url += ch;
+                    j += 1;
+                    continue;
+                }
+                if (ch === ')') {
+                    if (parenDepth === 0) {
+                        break;
+                    }
+                    parenDepth -= 1;
+                    url += ch;
+                    j += 1;
+                    continue;
+                }
+                url += ch;
+                j += 1;
+            }
+        }
+        if (!url) {
+            return null;
+        }
+
+        while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j += 1;
+        let title = '';
+        if (src[j] === '"' || src[j] === '\'') {
+            const q = src[j];
+            j += 1;
+            while (j < src.length && src[j] !== q && src[j] !== '\n') {
+                if (src[j] === '\\' && j + 1 < src.length) {
+                    title += src[j + 1];
+                    j += 2;
+                    continue;
+                }
+                title += src[j];
+                j += 1;
+            }
+            if (src[j] !== q) return null;
+            j += 1;
+            while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j += 1;
+        }
+        if (src[j] !== ')') {
+            return null;
+        }
+        return {
+            startOffset: startIdx,
+            endOffset: j + 1,
+            rawText: src.slice(startIdx, j + 1),
+            src: url,
+            alt: altRaw,
+            title,
+        };
+    }
+
+    function findAllImageBlocksInMarkdown(source) {
+        const src = String(source ?? '');
+        if (!src.includes('<img') && !src.includes('<IMG') && !src.includes('![')) {
+            return [];
+        }
+        const blocked = computeNonCodeRanges(src);
+        const blocks = [];
+        const covered = [];
+        const multiFigureRanges = [];
+
+        // 1. 扫描 <figure>...</figure>（单图保留整块，多图标记容器区间防止嵌套 <figure>）
+        const figureRe = /<figure\b[^>]*>[\s\S]*?<\/figure>/gi;
+        let m;
+        while ((m = figureRe.exec(src)) !== null) {
+            const startOffset = m.index;
+            const endOffset = startOffset + m[0].length;
+            if (isOffsetInRanges(startOffset, blocked)) continue;
+            const imgTags = findHtmlImgTagsInSlice(m[0], startOffset);
+            if (imgTags.length === 0) continue;
+            if (imgTags.length > 1) {
+                multiFigureRanges.push([startOffset, endOffset]);
+                continue;
+            }
+            const imgTag = imgTags[0];
+            const attrs = parseHtmlTagAttributes(imgTag.text);
+            if (!attrs.src) continue;
+            const capMatch = m[0].match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i);
+            const captionRawHtml = capMatch ? capMatch[1].trim() : '';
+            const caption = capMatch ? decodeBasicHtmlEntities(capMatch[1].replace(/<[^>]+>/g, '').trim()) : '';
+            blocks.push({
+                kind: 'figure',
+                startOffset,
+                endOffset,
+                rawText: m[0],
+                rawImgTag: imgTag.text,
+                imgRelStart: imgTag.relStart,
+                imgRelEnd: imgTag.relEnd,
+                src: attrs.src,
+                alt: attrs.alt || '',
+                title: attrs.title || '',
+                caption,
+                captionRawHtml,
+                rawWidthAttr: attrs.width || '',
+                width: parsePositiveWidthAttr(attrs.width),
+                inMultiImageFigure: false,
+            });
+            covered.push([startOffset, endOffset]);
+        }
+
+        // 2. 独立 <img ...>（引号感知标签结束，支持 alt="x > y"，跳过单图 figure 内已收录项）
+        const allImgTags = findHtmlImgTagsInSlice(src, 0);
+        for (const imgTag of allImgTags) {
+            if (isOffsetInRanges(imgTag.start, blocked) || isOffsetInRanges(imgTag.start, covered)) continue;
+            const attrs = parseHtmlTagAttributes(imgTag.text);
+            if (!attrs.src) continue;
+            blocks.push({
+                kind: 'img',
+                startOffset: imgTag.start,
+                endOffset: imgTag.end,
+                rawText: imgTag.text,
+                rawImgTag: imgTag.text,
+                imgRelStart: 0,
+                imgRelEnd: imgTag.text.length,
+                src: attrs.src,
+                alt: attrs.alt || '',
+                title: attrs.title || '',
+                caption: '',
+                captionRawHtml: '',
+                rawWidthAttr: attrs.width || '',
+                width: parsePositiveWidthAttr(attrs.width),
+                inMultiImageFigure: isOffsetInRanges(imgTag.start, multiFigureRanges),
+            });
+            covered.push([imgTag.start, imgTag.end]);
+        }
+
+        // 3. Markdown 原生图片 ![alt](src "title")（平衡括号 + 转义 \] 支持）
+        let scan = 0;
+        while (scan < src.length) {
+            const idx = src.indexOf('![', scan);
+            if (idx === -1) break;
+            if ((idx > 0 && src[idx - 1] === '\\') || isOffsetInRanges(idx, blocked) || isOffsetInRanges(idx, covered)) {
+                scan = idx + 2;
+                continue;
+            }
+            const parsed = scanMarkdownImageAt(src, idx);
+            if (!parsed) {
+                scan = idx + 2;
+                continue;
+            }
+            blocks.push({
+                kind: 'markdown',
+                startOffset: parsed.startOffset,
+                endOffset: parsed.endOffset,
+                rawText: parsed.rawText,
+                rawImgTag: '',
+                imgRelStart: 0,
+                imgRelEnd: 0,
+                src: parsed.src,
+                alt: parsed.alt,
+                title: parsed.title,
+                caption: '',
+                captionRawHtml: '',
+                rawWidthAttr: '',
+                width: null,
+                inMultiImageFigure: isOffsetInRanges(parsed.startOffset, multiFigureRanges),
+            });
+            covered.push([parsed.startOffset, parsed.endOffset]);
+            scan = parsed.endOffset;
+        }
+
+        blocks.sort((a, b) => a.startOffset - b.startOffset);
+        return blocks;
+    }
+
+    function findImageBlockAtCursor(source, cursorPos) {
+        const src = String(source ?? '');
+        if (!src.includes('<img') && !src.includes('<IMG') && !src.includes('![')) {
+            return null;
+        }
+        const pos = Math.max(0, Math.min(cursorPos, src.length));
+        const blocks = findAllImageBlocksInMarkdown(src);
+        for (let i = 0; i < blocks.length; i += 1) {
+            if (pos >= blocks[i].startOffset && pos <= blocks[i].endOffset) {
+                return { ...blocks[i], blockIndex: i };
+            }
+        }
+        return null;
+    }
+
+    function serializeImageBlock(info, { widthDirty = true, captionDirty = false, altDirty = false } = {}) {
+        const width = Number.isFinite(info.width) && info.width >= IMAGE_MIN_WIDTH
+            ? Math.round(Math.min(IMAGE_MAX_WIDTH, info.width))
+            : null;
+        const caption = String(info.caption ?? '').trim();
+        const alt = String(info.alt ?? '').trim();
+
+        // 单图 <figure> 原位修补：保留 figure 自身属性、外层 <a> 链接、原图注内联 HTML 及未改动的百分比宽
+        if (info.kind === 'figure' && info.rawText && info.rawImgTag) {
+            const patchedImg = patchHtmlImgTag(info.rawImgTag, { widthDirty, width, altDirty, alt });
+            let out = `${info.rawText.slice(0, info.imgRelStart)}${patchedImg}${info.rawText.slice(info.imgRelEnd)}`;
+            if (captionDirty) {
+                const capRe = /<figcaption\b[^>]*>[\s\S]*?<\/figcaption>/i;
+                if (caption) {
+                    if (capRe.test(out)) {
+                        out = out.replace(capRe, `<figcaption>${escapeHtml(caption)}</figcaption>`);
+                    } else {
+                        out = out.replace(/<\/figure>\s*$/i, `\n  <figcaption>${escapeHtml(caption)}</figcaption>\n</figure>`);
+                    }
+                } else {
+                    out = out.replace(/\s*<figcaption\b[^>]*>[\s\S]*?<\/figcaption>/i, '');
+                }
+            }
+            return out;
+        }
+
+        // 独立 <img> 原位修补（多图 <figure> 内的 <img> 绝不二次包成嵌套 <figure>）
+        if (info.kind === 'img' && info.rawImgTag) {
+            const patchedImg = patchHtmlImgTag(info.rawImgTag, { widthDirty, width, altDirty, alt });
+            if (captionDirty && caption && !info.inMultiImageFigure) {
+                return `<figure>\n  ${patchedImg}\n  <figcaption>${escapeHtml(caption)}</figcaption>\n</figure>`;
+            }
+            return patchedImg;
+        }
+
+        // Markdown 原生图片：若加了宽度或图注则平滑升级为 HTML，否则保持纯净 Markdown 并转义 alt 中的 ]
+        const src = String(info.src ?? '').trim();
+        const title = String(info.title ?? '').trim();
+        const widthAttr = width !== null ? ` width="${width}"` : '';
+        const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+        const imgTag = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${widthAttr}${titleAttr}>`;
+
+        if (caption && !info.inMultiImageFigure) {
+            return `<figure>\n  ${imgTag}\n  <figcaption>${escapeHtml(caption)}</figcaption>\n</figure>`;
+        }
+        if (width !== null) {
+            return imgTag;
+        }
+        const safeAlt = alt.replace(/\\/g, '\\\\').replace(/\]/g, '\\]');
+        const safeUrl = /[\s()]/.test(src) ? `<${src}>` : src;
+        const mdTitle = title ? ` "${title.replace(/"/g, '\\"')}"` : '';
+        return `![${safeAlt}](${safeUrl}${mdTitle})`;
+    }
+
+    function doesPreviewImgMatchBlock(previewImgEl, block) {
+        if (!previewImgEl || !block?.src) {
+            return false;
+        }
+        const renderedSrc = previewImgEl.getAttribute('src') || '';
+        const currentSrc = previewImgEl.currentSrc || '';
+        const cleanTail = block.src.replace(/^\.\.\/|^\.\//, '');
+        return renderedSrc === block.src
+            || renderedSrc.endsWith(`/${cleanTail}`)
+            || renderedSrc.endsWith(cleanTail)
+            || currentSrc.endsWith(`/${cleanTail}`)
+            || currentSrc.endsWith(cleanTail)
+            || renderedSrc.startsWith('blob:');
+    }
+
+    function resolveModalPreviewImageUrl(rawSrc, blockIndex = -1) {
+        const src = String(rawSrc ?? '').trim();
+        if (!src) {
+            return '';
+        }
+        const previewImgs = els.previewContent ? Array.from(els.previewContent.querySelectorAll('img')) : [];
+        if (blockIndex >= 0 && previewImgs[blockIndex] && doesPreviewImgMatchBlock(previewImgs[blockIndex], { src })) {
+            const candidate = previewImgs[blockIndex].currentSrc || previewImgs[blockIndex].getAttribute('src') || '';
+            if (candidate) {
+                return candidate;
+            }
+        }
+        const matchedImg = previewImgs.find((img) => doesPreviewImgMatchBlock(img, { src }));
+        if (matchedImg) {
+            return matchedImg.currentSrc || matchedImg.getAttribute('src') || '';
+        }
+
+        if (/^(?:https?:|data:|blob:|\/)/i.test(src)) {
+            return src;
+        }
+        if (IS_REMOTE) {
+            const repo = document.querySelector('meta[name="editor-repo"]')?.getAttribute('content') || '';
+            const branch = document.querySelector('meta[name="editor-branch"]')?.getAttribute('content') || 'master';
+            const normalized = src.replace(/^\.\//, '');
+            if (normalized.startsWith('images/') && repo) {
+                return `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/drafts/${normalized}`;
+            }
+            return src;
+        }
+        if (/^(?:\.\/)?images\//i.test(src)) {
+            return `/drafts/images/${src.replace(/^(?:\.\/)?images\//i, '')}`;
+        }
+        if (/^\.\.\/assets\//i.test(src)) {
+            return `/${src.replace(/^\.\.\//, '')}`;
+        }
+        return src;
+    }
+
+    function syncPreviewImageAccessibility() {
+        if (!els.previewContent) {
+            return;
+        }
+        const interactive = Boolean(state.activeSlug) && els.shell?.dataset.view === 'split';
+        els.previewContent.querySelectorAll('img').forEach((img) => {
+            if (interactive) {
+                img.setAttribute('tabindex', '0');
+                img.setAttribute('role', 'button');
+                img.setAttribute('aria-label', img.alt ? `调整图片尺寸：${img.alt}` : '调整图片尺寸');
+            } else {
+                img.removeAttribute('tabindex');
+                img.removeAttribute('role');
+                img.removeAttribute('aria-label');
+            }
+        });
+    }
+
+    function syncImageContextBar() {
+        if (!els.imageContextBar) {
+            return false;
+        }
+        const isPreviewOnly = els.shell?.dataset.view === 'preview';
+        if (!state.activeSlug || isPreviewOnly) {
+            els.imageContextBar.setAttribute('hidden', '');
+            return false;
+        }
+        const block = findImageBlockAtCursor(els.textarea.value, els.textarea.selectionStart);
+        if (!block) {
+            els.imageContextBar.setAttribute('hidden', '');
+            return false;
+        }
+        els.tableContextBar?.setAttribute('hidden', '');
+        els.imageContextBar.removeAttribute('hidden');
+
+        if (els.imageBarReadout) {
+            els.imageBarReadout.textContent = block.width
+                ? `${block.width}px`
+                : (block.rawWidthAttr ? block.rawWidthAttr : '自适应');
+        }
+        els.imageContextBar.querySelectorAll('[data-img-cmd^="size-"]').forEach((btn) => {
+            const target = btn.dataset.imgCmd.slice(5);
+            const isActive = target === 'auto'
+                ? block.width === null && !block.rawWidthAttr
+                : block.width === Number(target);
+            btn.classList.toggle('is-active', isActive);
+        });
+        return true;
+    }
+
+    function applyImageContextCommand(cmd) {
+        if (!state.activeSlug) {
+            return;
+        }
+        const block = findImageBlockAtCursor(els.textarea.value, els.textarea.selectionStart);
+        if (!block) {
+            return;
+        }
+        if (cmd === 'open-visual') {
+            openImageEditorModal(block);
+            return;
+        }
+        let nextWidth = block.width;
+        if (cmd === 'size-auto') {
+            nextWidth = null;
+        } else if (cmd.startsWith('size-')) {
+            nextWidth = Number(cmd.slice(5));
+        } else if (cmd === 'step-down') {
+            nextWidth = Math.max(IMAGE_MIN_WIDTH, (block.width || 480) - 40);
+        } else if (cmd === 'step-up') {
+            nextWidth = Math.min(IMAGE_MAX_WIDTH, (block.width || 440) + 40);
+        } else {
+            return;
+        }
+        const updated = serializeImageBlock({ ...block, width: nextWidth }, { widthDirty: true });
+        const nextPos = block.startOffset + Math.min(updated.length, 4);
+        replaceTextareaRange(els.textarea, updated, block.startOffset, block.endOffset, nextPos, nextPos);
+    }
+
+    const imageEditorState = {
+        block: null,
+        width: null,
+        widthDirty: false,
+        caption: '',
+        captionDirty: false,
+        alt: '',
+        altDirty: false,
+        originalSource: '',
+        revisionAtOpen: 0,
+    };
+    let releaseImageModalTrap = () => {};
+
+    function syncImageModalUi() {
+        const w = imageEditorState.width;
+        const preserveRawPct = !imageEditorState.widthDirty && imageEditorState.block?.rawWidthAttr && !w;
+        if (els.imageEditorPreview) {
+            if (w) {
+                els.imageEditorPreview.style.width = `${w}px`;
+            } else if (preserveRawPct && /^\d+(?:\.\d+)?%$/.test(imageEditorState.block.rawWidthAttr.trim())) {
+                els.imageEditorPreview.style.width = imageEditorState.block.rawWidthAttr.trim();
+            } else {
+                els.imageEditorPreview.style.removeProperty('width');
+            }
+        }
+        if (els.imageWidthSlider) {
+            const sliderVal = w ? Math.max(IMAGE_MIN_WIDTH, Math.min(IMAGE_MAX_WIDTH, w)) : 660;
+            els.imageWidthSlider.value = String(sliderVal);
+        }
+        if (els.imageWidthInput && document.activeElement !== els.imageWidthInput) {
+            els.imageWidthInput.value = w ? String(w) : '';
+            els.imageWidthInput.placeholder = preserveRawPct ? imageEditorState.block.rawWidthAttr : '自适应';
+        }
+        if (els.imageRatioBadge) {
+            els.imageRatioBadge.textContent = w
+                ? `${Math.round((w / IMAGE_COLUMN_REF_WIDTH) * 100)}% 栏宽`
+                : (preserveRawPct ? imageEditorState.block.rawWidthAttr : '原宽');
+        }
+        els.imageEditorModal?.querySelectorAll('[data-img-preset]').forEach((btn) => {
+            const p = btn.dataset.imgPreset;
+            const isActive = p === 'auto'
+                ? w === null && !preserveRawPct
+                : w === Number(p);
+            btn.classList.toggle('is-active', isActive);
+        });
+        if (els.imageEditorPreviewCaption) {
+            const cap = imageEditorState.caption.trim();
+            if (cap && !imageEditorState.block?.inMultiImageFigure) {
+                els.imageEditorPreviewCaption.textContent = cap;
+                els.imageEditorPreviewCaption.removeAttribute('hidden');
+            } else {
+                els.imageEditorPreviewCaption.textContent = '';
+                els.imageEditorPreviewCaption.setAttribute('hidden', '');
+            }
+        }
+    }
+
+    function closeImageEditorModal({ restoreFocus = true } = {}) {
+        releaseImageModalTrap({ restoreFocus });
+        releaseImageModalTrap = () => {};
+    }
+
+    function openImageEditorModal(explicitBlock = null) {
+        if (!state.activeSlug || !els.imageEditorModal || els.shell?.dataset.view === 'preview') {
+            return;
+        }
+        const block = explicitBlock || findImageBlockAtCursor(els.textarea.value, els.textarea.selectionStart);
+        if (!block) {
+            return;
+        }
+        imageEditorState.block = block;
+        imageEditorState.width = block.width;
+        imageEditorState.widthDirty = false;
+        imageEditorState.caption = block.caption || '';
+        imageEditorState.captionDirty = false;
+        imageEditorState.alt = block.alt || '';
+        imageEditorState.altDirty = false;
+        imageEditorState.originalSource = els.textarea.value.slice(block.startOffset, block.endOffset);
+        imageEditorState.revisionAtOpen = state.editRevision;
+
+        if (els.imageEditorPreview) {
+            els.imageEditorPreview.src = resolveModalPreviewImageUrl(block.src, block.blockIndex ?? -1);
+            els.imageEditorPreview.alt = block.alt || '';
+        }
+        if (els.imageCaptionInput) {
+            els.imageCaptionInput.value = imageEditorState.caption;
+            els.imageCaptionInput.disabled = Boolean(block.inMultiImageFigure);
+            els.imageCaptionInput.placeholder = block.inMultiImageFigure
+                ? '多图容器共用图注，请在正文直接修改'
+                : '例如 图 1：训练过程示意图';
+        }
+        if (els.imageAltInput) {
+            els.imageAltInput.value = imageEditorState.alt;
+        }
+        syncImageModalUi();
+        releaseImageModalTrap = openModalWithFocusTrap(
+            els.imageEditorModal,
+            els.imageWidthSlider || els.imageEditorApply,
+            () => closeImageEditorModal({ restoreFocus: true }),
+        );
+    }
+
+    function applyImageEditorModal() {
+        const block = imageEditorState.block;
+        if (!state.activeSlug || !block) {
+            closeImageEditorModal();
+            return;
+        }
+        if (!imageEditorState.widthDirty && !imageEditorState.captionDirty && !imageEditorState.altDirty) {
+            closeImageEditorModal({ restoreFocus: true });
+            return;
+        }
+        const ta = els.textarea;
+        let startOffset = block.startOffset;
+        let endOffset = block.endOffset;
+        const needle = imageEditorState.originalSource;
+
+        if (ta.value.slice(startOffset, endOffset) !== needle) {
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            if (needle) {
+                let from = 0;
+                while (true) {
+                    const found = ta.value.indexOf(needle, from);
+                    if (found === -1) break;
+                    const dist = Math.abs(found - startOffset);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestIdx = found;
+                    }
+                    from = found + 1;
+                }
+            }
+            if (bestIdx === -1) {
+                showToast('原图片在正文中的位置已变化，请重新打开尺寸编辑', { type: 'error' });
+                return;
+            }
+            startOffset = bestIdx;
+            endOffset = bestIdx + needle.length;
+        }
+
+        const updated = serializeImageBlock({
+            ...block,
+            width: imageEditorState.width,
+            caption: imageEditorState.caption,
+            alt: imageEditorState.alt,
+        }, {
+            widthDirty: imageEditorState.widthDirty,
+            captionDirty: imageEditorState.captionDirty,
+            altDirty: imageEditorState.altDirty,
+        });
+
+        closeImageEditorModal({ restoreFocus: false });
+        const caretPos = startOffset + Math.min(updated.length, 4);
+        replaceTextareaRange(ta, updated, startOffset, endOffset, caretPos, caretPos);
+    }
+
+    function initImageModalInteractions() {
+        if (!els.imageEditorModal) {
+            return;
+        }
+        els.imageEditorModal.querySelectorAll('[data-close-image-modal]').forEach((btn) => {
+            btn.addEventListener('click', () => closeImageEditorModal({ restoreFocus: true }));
+        });
+        els.imageEditorApply?.addEventListener('click', applyImageEditorModal);
+
+        els.imageEditorModal.querySelectorAll('[data-img-preset]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const raw = btn.dataset.imgPreset;
+                imageEditorState.width = raw === 'auto' ? null : Number(raw);
+                imageEditorState.widthDirty = true;
+                syncImageModalUi();
+            });
+        });
+
+        els.imageWidthSlider?.addEventListener('input', () => {
+            imageEditorState.width = Number(els.imageWidthSlider.value);
+            imageEditorState.widthDirty = true;
+            syncImageModalUi();
+        });
+
+        els.imageWidthInput?.addEventListener('input', () => {
+            const raw = els.imageWidthInput.value.trim();
+            if (!raw) {
+                imageEditorState.width = null;
+                imageEditorState.widthDirty = true;
+                syncImageModalUi();
+                return;
+            }
+            const parsed = Number.parseInt(raw, 10);
+            if (Number.isFinite(parsed) && parsed >= IMAGE_MIN_WIDTH) {
+                imageEditorState.width = Math.min(IMAGE_MAX_WIDTH, parsed);
+                imageEditorState.widthDirty = true;
+                syncImageModalUi();
+            }
+        });
+
+        els.imageCaptionInput?.addEventListener('input', () => {
+            imageEditorState.caption = els.imageCaptionInput.value;
+            imageEditorState.captionDirty = true;
+            syncImageModalUi();
+        });
+        els.imageAltInput?.addEventListener('input', () => {
+            imageEditorState.alt = els.imageAltInput.value;
+            imageEditorState.altDirty = true;
+        });
+
+        els.imageEditorModal.addEventListener('keydown', (event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                event.preventDefault();
+                applyImageEditorModal();
+            }
+        });
+
+        // 左右拖拽手柄（从当前实际渲染宽度起拖，单指追踪 pointerId，对称缩放 1:1 跟手）
+        els.imageEditorModal.querySelectorAll('[data-img-drag]').forEach((handle) => {
+            const side = handle.dataset.imgDrag;
+            let activePointerId = null;
+            let startX = 0;
+            let startWidth = 440;
+
+            handle.addEventListener('pointerdown', (event) => {
+                if (activePointerId !== null) return;
+                event.preventDefault();
+                activePointerId = event.pointerId;
+                startX = event.clientX;
+                const renderedW = Math.round(els.imageEditorPreview?.getBoundingClientRect()?.width || 0);
+                startWidth = renderedW >= IMAGE_MIN_WIDTH ? renderedW : (imageEditorState.width || 440);
+                els.imageResizeBox?.classList.add('is-dragging');
+                handle.setPointerCapture(event.pointerId);
+            });
+
+            handle.addEventListener('pointermove', (event) => {
+                if (event.pointerId !== activePointerId) return;
+                const deltaX = event.clientX - startX;
+                const signedDelta = side === 'right' ? deltaX : -deltaX;
+                const rawWidth = startWidth + signedDelta * 2;
+                const snapped = Math.round(rawWidth / 5) * 5;
+                imageEditorState.width = Math.max(IMAGE_MIN_WIDTH, Math.min(IMAGE_MAX_WIDTH, snapped));
+                imageEditorState.widthDirty = true;
+                syncImageModalUi();
+            });
+
+            const endDrag = (event) => {
+                if (event.pointerId !== activePointerId) return;
+                activePointerId = null;
+                els.imageResizeBox?.classList.remove('is-dragging');
+            };
+            handle.addEventListener('pointerup', endDrag);
+            handle.addEventListener('pointercancel', endDrag);
+
+            handle.addEventListener('keydown', (event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                const step = event.shiftKey ? 40 : 10;
+                const dir = event.key === 'ArrowRight' ? 1 : -1;
+                const sign = side === 'right' ? dir : -dir;
+                const base = imageEditorState.width || Math.round(els.imageEditorPreview?.getBoundingClientRect()?.width || 440);
+                imageEditorState.width = Math.max(IMAGE_MIN_WIDTH, Math.min(IMAGE_MAX_WIDTH, base + sign * step));
+                imageEditorState.widthDirty = true;
+                syncImageModalUi();
+            });
+        });
+    }
+
     let caretScrollRaf = 0;
 
     function measureCaretRectInLine(lineNode, colOffset) {
@@ -2885,7 +3803,9 @@
         }
         const col = pos - lastNl;
         els.statCursor.textContent = `行 ${line}, 列 ${col}`;
-        syncTableContextBar();
+        if (!syncImageContextBar()) {
+            syncTableContextBar();
+        }
         if (keepVisible) {
             ensureCaretInView(line - 1, col - 1);
         }
@@ -3201,7 +4121,10 @@
                 els.textColorMenu?.setAttribute('hidden', '');
                 els.textColorBtn?.setAttribute('aria-expanded', 'false');
             }
-            syncTableContextBar();
+            if (!syncImageContextBar()) {
+                syncTableContextBar();
+            }
+            syncPreviewImageAccessibility();
             // 单栏模式下不存在双栏同步，自动隐藏同步滚动开关
             if (syncToggleLabel) {
                 if (safeMode === 'split') {
@@ -3395,6 +4318,49 @@
         });
         els.tableEditorApply?.addEventListener('click', applyNotesTableModal);
         els.notesTableHost?.addEventListener('scroll', () => closeTableHandlePopover(), { passive: true });
+
+        els.imageContextBar?.querySelectorAll('[data-img-cmd]').forEach((btn) => {
+            btn.addEventListener('mousedown', (event) => {
+                event.preventDefault();
+            });
+            btn.addEventListener('click', () => {
+                applyImageContextCommand(btn.dataset.imgCmd);
+            });
+        });
+        initImageModalInteractions();
+
+        // 分屏模式下在右侧预览区点击或键盘回车任意图片，即可打开对应图片的尺寸调整弹窗
+        const openPreviewImageTarget = (img) => {
+            if (!state.activeSlug || els.shell?.dataset.view !== 'split') return false;
+            if (!img || !els.previewContent?.contains(img)) return false;
+            const allPreviewImgs = Array.from(els.previewContent.querySelectorAll('img'));
+            const clickedIdx = allPreviewImgs.indexOf(img);
+            const blocks = findAllImageBlocksInMarkdown(els.textarea.value);
+            if (!blocks.length) return false;
+            let matched = blocks[clickedIdx] && doesPreviewImgMatchBlock(img, blocks[clickedIdx])
+                ? blocks[clickedIdx]
+                : null;
+            if (!matched) {
+                matched = blocks.find((b) => doesPreviewImgMatchBlock(img, b)) || null;
+            }
+            if (!matched) return false;
+            openImageEditorModal({ ...matched, blockIndex: clickedIdx });
+            return true;
+        };
+
+        els.previewContent?.addEventListener('click', (event) => {
+            const img = event.target?.closest?.('img');
+            if (img && openPreviewImageTarget(img)) {
+                event.preventDefault();
+            }
+        });
+        els.previewContent?.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            const img = event.target?.closest?.('img');
+            if (img && openPreviewImageTarget(img)) {
+                event.preventDefault();
+            }
+        });
         els.tableHandlePopover?.addEventListener('keydown', (event) => {
             const items = Array.from(els.tableHandlePopover.querySelectorAll('button:not([disabled])'));
             if (!items.length) return;
@@ -3693,6 +4659,9 @@
     function resetEditorWorkspace() {
         if (state.activeModal === els.tableEditorModal) {
             closeTableEditorModal({ restoreFocus: false });
+        }
+        if (state.activeModal === els.imageEditorModal) {
+            closeImageEditorModal({ restoreFocus: false });
         }
         state.drafts = [];
         state.activeSlug = null;
