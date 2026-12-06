@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-06T06:54:41.529Z",
-  "postCount": 34,
+  "generatedAt": "2026-12-06T07:02:41.626Z",
+  "postCount": 33,
   "posts": [
     {
       "id": "11419",
@@ -320,32 +320,6 @@
       ],
       "link": "posts/paraformer.html",
       "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别"
-    },
-    {
-      "id": "11420",
-      "slug": "unsloth-sft-env",
-      "title": "unsloth+SFT环境",
-      "createdAt": "2026-09-17",
-      "day": "17",
-      "month": "Sep",
-      "categories": [
-        "工程实践"
-      ],
-      "tags": [
-        "模型微调"
-      ],
-      "summary": [
-        {
-          "type": "p",
-          "html": "base容器：runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"
-        },
-        {
-          "type": "p",
-          "html": "torch 2.8 对应的 flash attention 2："
-        }
-      ],
-      "link": "posts/unsloth-sft-env.html",
-      "metaText": "2026-09-17 | 分类：工程实践 | 标签：模型微调"
     },
     {
       "id": "11409",
