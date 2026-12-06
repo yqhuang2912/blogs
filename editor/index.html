@@ -271,23 +271,24 @@
 
             <div class="ed-panes" id="editor-panes">
                 <section class="ed-pane ed-pane-edit" aria-label="Markdown 编辑区">
+                    <div class="ed-editor-scroll" id="editor-scroll">
+                        <div class="ed-editor-stage">
+                            <textarea id="markdown-input" class="ed-textarea" spellcheck="false"
+                                placeholder="开始写作…"></textarea>
+                            <pre class="ed-syntax-backdrop" id="markdown-backdrop" aria-hidden="true"></pre>
+                        </div>
+                    </div>
                     <div class="ed-table-bar" id="table-context-bar" role="toolbar" aria-label="表格快捷操作" hidden>
-                        <span class="ed-table-bar-label">表格</span>
                         <button type="button" class="ed-tbl-act is-primary" data-tbl-cmd="open-visual">可视化编辑</button>
                         <span class="ed-fmt-sep" aria-hidden="true"></span>
-                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-row-above" title="在当前行上方插入一行">+ 上插行</button>
-                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-row-below" title="在当前行下方插入一行">+ 下插行</button>
-                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-col-left" title="在当前列左侧插入一列">+ 左插列</button>
-                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-col-right" title="在当前列右侧插入一列">+ 右插列</button>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-row-above" title="在当前行上方插入一行">+上行</button>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-row-below" title="在当前行下方插入一行">+下行</button>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-col-left" title="在当前列左侧插入一列">+左列</button>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-col-right" title="在当前列右侧插入一列">+右列</button>
                         <span class="ed-fmt-sep" aria-hidden="true"></span>
                         <button type="button" class="ed-tbl-act" data-tbl-cmd="cycle-align" title="切换当前列对齐方式">对齐</button>
                         <button type="button" class="ed-tbl-act is-danger" data-tbl-cmd="del-row" title="删除当前行">删行</button>
                         <button type="button" class="ed-tbl-act is-danger" data-tbl-cmd="del-col" title="删除当前列">删列</button>
-                    </div>
-                    <div class="ed-editor-stage">
-                        <pre class="ed-syntax-backdrop" id="markdown-backdrop" aria-hidden="true"></pre>
-                        <textarea id="markdown-input" class="ed-textarea" spellcheck="false"
-                            placeholder="开始写作…"></textarea>
                     </div>
                     <div class="ed-drop-overlay" id="drop-overlay" hidden>松手上传图片</div>
                 </section>

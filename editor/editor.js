@@ -79,6 +79,7 @@
         metaCategoryDropdownEl: document.getElementById('meta-category-dropdown'),
         metaTags: document.getElementById('meta-tags'),
         metaIsDraft: document.getElementById('meta-is-draft'),
+        editorScroll: document.getElementById('editor-scroll'),
         markdownBackdrop: document.getElementById('markdown-backdrop'),
         textColorBtn: document.getElementById('text-color-btn'),
         textColorMenu: document.getElementById('text-color-menu'),
@@ -616,16 +617,24 @@
         syncCategoryDropdownOptions();
     }
 
+    let lastPreviewHeaderKey = '';
+
     function updatePreviewHeader() {
         const title = els.metaTitle.value.trim() || '未命名文章';
         const dateStr = els.metaDate.value || new Date().toISOString().slice(0, 10);
+        const categories = getCurrentCategories();
+        const tags = getCurrentTags();
+        const headerKey = `${title}\0${dateStr}\0${categories.join(',')}\0${tags.join(',')}`;
+        if (headerKey === lastPreviewHeaderKey) {
+            return;
+        }
+        lastPreviewHeaderKey = headerKey;
+
         const parsedDate = new Date(`${dateStr}T00:00:00`);
         els.previewDay.textContent = Number.isNaN(parsedDate.getTime()) ? '--' : String(parsedDate.getDate());
         els.previewMonth.textContent = Number.isNaN(parsedDate.getTime()) ? '---' : MONTHS[parsedDate.getMonth()];
         els.previewTitle.textContent = title;
 
-        const categories = getCurrentCategories();
-        const tags = getCurrentTags();
         const segments = [];
         if (categories.length) {
             const span = document.createElement('span');
@@ -902,9 +911,9 @@
             els.metaIsDraft.checked = Boolean(doc.isDraft);
             els.textarea.value = doc.body || '';
             els.textarea.scrollTop = 0;
+            if (els.editorScroll) els.editorScroll.scrollTop = 0;
             els.panePreview.scrollTop = 0;
             syncSyntaxBackdrop();
-            syncBackdropScroll();
 
             els.filePill.textContent = `${doc.slug}.md`;
             els.filePill.title = `drafts/${doc.slug}.md`;
@@ -1088,8 +1097,9 @@
         }
 
         const expected = `${ta.value.slice(0, safeStart)}${replacement}${ta.value.slice(safeEnd)}`;
-        const prevScrollTop = ta.scrollTop;
-        const prevScrollLeft = ta.scrollLeft;
+        const scroller = els.editorScroll || ta;
+        const prevScrollTop = scroller.scrollTop;
+        const prevScrollLeft = scroller.scrollLeft;
         const prevActive = document.activeElement;
         const prevSelStart = ta.selectionStart;
         const prevSelEnd = ta.selectionEnd;
@@ -1128,15 +1138,17 @@
             const restoredStart = shiftPos(prevSelStart);
             const restoredEnd = shiftPos(prevSelEnd);
             ta.setSelectionRange(restoredStart, restoredEnd);
-            ta.scrollTop = prevScrollTop;
-            ta.scrollLeft = prevScrollLeft;
+            if (ta.scrollTop !== 0) ta.scrollTop = 0;
+            scroller.scrollTop = prevScrollTop;
+            scroller.scrollLeft = prevScrollLeft;
             if (prevActive && prevActive !== ta && typeof prevActive.focus === 'function' && document.contains(prevActive)) {
                 prevActive.focus({ preventScroll: true });
             }
         } else {
             ta.setSelectionRange(finalStart, finalEnd);
-            ta.scrollTop = prevScrollTop;
-            ta.scrollLeft = prevScrollLeft;
+            if (ta.scrollTop !== 0) ta.scrollTop = 0;
+            scroller.scrollTop = prevScrollTop;
+            scroller.scrollLeft = prevScrollLeft;
         }
 
         handleEditorChanged();
@@ -1518,130 +1530,190 @@
         return { tableRows, sepRows };
     }
 
-    function highlightMarkdownSource(source) {
-        const lines = String(source ?? '').split('\n');
-        const { tableRows, sepRows } = computeTableLineSet(lines);
-        let fence = '';
-        let inDisplayMath = false;
-        let inHtmlComment = false;
+    let backdropLineNodes = [];
+    let backdropLineKeys = [];
 
-        const highlighted = lines.map((line, lineIdx) => {
-            if (inHtmlComment) {
-                const endIdx = line.indexOf('-->');
-                if (endIdx !== -1) {
-                    inHtmlComment = false;
-                    return `<span class="ed-hl-comment">${escapeHtml(line.slice(0, endIdx + 3))}</span>${highlightInlineMarkdown(line.slice(endIdx + 3))}`;
-                }
-                return `<span class="ed-hl-comment">${escapeHtml(line)}</span>`;
+    function highlightSingleMarkdownLine(line, lineIdx, stateFlags, tableRows, sepRows) {
+        if (stateFlags.inHtmlComment) {
+            const endIdx = line.indexOf('-->');
+            if (endIdx !== -1) {
+                stateFlags.inHtmlComment = false;
+                return `<span class="ed-hl-comment">${escapeHtml(line.slice(0, endIdx + 3))}</span>${highlightInlineMarkdown(line.slice(endIdx + 3))}`;
             }
+            return `<span class="ed-hl-comment">${escapeHtml(line)}</span>`;
+        }
 
-            // 围栏代码块状态机（防止代码里的 # 注释或 $ 变量被误高亮成标题/公式）
-            const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-            if (fenceMatch) {
-                const marker = fenceMatch[1];
-                if (!fence) {
-                    fence = marker[0].repeat(marker.length);
-                    return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
-                }
-                if (marker[0] === fence[0] && marker.length >= fence.length && !fenceMatch[2].trim()) {
-                    fence = '';
-                    return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
-                }
-            }
-            if (fence) {
-                return `<span class="ed-hl-code-block">${escapeHtml(line)}</span>`;
-            }
-
-            // 块级公式 $$ ... $$
-            const trimmed = line.trim();
-            if (inDisplayMath) {
-                if (trimmed === '$$' || trimmed.endsWith('$$')) {
-                    inDisplayMath = false;
-                }
-                return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
-            }
-            if (trimmed === '$$') {
-                inDisplayMath = true;
-                return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
-            }
-            if (trimmed.startsWith('$$') && !trimmed.slice(2).includes('$$')) {
-                inDisplayMath = true;
-                return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
-            }
-
-            // 跨行 HTML 注释开始
-            if (trimmed.startsWith('<!--') && !line.includes('-->')) {
-                inHtmlComment = true;
-                return `<span class="ed-hl-comment">${escapeHtml(line)}</span>`;
-            }
-
-            // 标题 # ~ ######
-            const headingMatch = line.match(/^( {0,3})(#{1,6})([ \t]+)(.*)$/);
-            if (headingMatch) {
-                const [, lead, hashes, space, rest] = headingMatch;
-                return `${escapeHtml(lead)}<span class="ed-hl-marker">${escapeHtml(hashes)}${escapeHtml(space)}</span><span class="ed-hl-heading">${highlightInlineMarkdown(rest)}</span>`;
-            }
-
-            // 引用块 >
-            const quoteMatch = line.match(/^( {0,3}>+(?:[ \t]?))(.*)$/);
-            if (quoteMatch) {
-                const [, prefix, rest] = quoteMatch;
-                return `<span class="ed-hl-marker">${escapeHtml(prefix)}</span><span class="ed-hl-quote">${highlightInlineMarkdown(rest)}</span>`;
-            }
-
-            // 水平分割线
-            if (/^ {0,3}(?:---+|\*\*\*+|___+)[ \t]*$/.test(line)) {
+        // 围栏代码块状态机（防止代码里的 # 注释或 $ 变量被误高亮成标题/公式）
+        const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+        if (fenceMatch) {
+            const marker = fenceMatch[1];
+            if (!stateFlags.fence) {
+                stateFlags.fence = marker[0].repeat(marker.length);
                 return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
             }
-
-            // Markdown 表格分隔行与数据行
-            if (sepRows.has(lineIdx)) {
+            if (marker[0] === stateFlags.fence[0] && marker.length >= stateFlags.fence.length && !fenceMatch[2].trim()) {
+                stateFlags.fence = '';
                 return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
             }
-            if (tableRows.has(lineIdx)) {
-                return highlightInlineMarkdown(line, { isTableRow: true });
+        }
+        if (stateFlags.fence) {
+            return `<span class="ed-hl-code-block">${escapeHtml(line)}</span>`;
+        }
+
+        // 块级公式 $$ ... $$
+        const trimmed = line.trim();
+        if (stateFlags.inDisplayMath) {
+            if (trimmed === '$$' || trimmed.endsWith('$$')) {
+                stateFlags.inDisplayMath = false;
             }
+            return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
+        }
+        if (trimmed === '$$') {
+            stateFlags.inDisplayMath = true;
+            return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
+        }
+        if (trimmed.startsWith('$$') && !trimmed.slice(2).includes('$$')) {
+            stateFlags.inDisplayMath = true;
+            return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
+        }
 
-            // 无序 / 有序列表标记
-            const listMatch = line.match(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+)(.*)$/);
-            if (listMatch) {
-                const [, marker, rest] = listMatch;
-                return `<span class="ed-hl-marker">${escapeHtml(marker)}</span>${highlightInlineMarkdown(rest)}`;
+        // 跨行 HTML 注释开始
+        if (trimmed.startsWith('<!--') && !line.includes('-->')) {
+            stateFlags.inHtmlComment = true;
+            return `<span class="ed-hl-comment">${escapeHtml(line)}</span>`;
+        }
+
+        // 标题 # ~ ######（含空标题 ##，附带 data-heading-tag 供同步滚动直接读取零开销位置）
+        const headingMatch = line.match(/^( {0,3})(#{1,6})(?:([ \t]+)(.*)|([ \t]*))$/);
+        if (headingMatch) {
+            const [, lead, hashes, space = '', rest = '', trail = ''] = headingMatch;
+            if (space || rest) {
+                return `${escapeHtml(lead)}<span class="ed-hl-marker">${escapeHtml(hashes)}${escapeHtml(space)}</span><span class="ed-hl-heading" data-heading-tag="H${hashes.length}">${highlightInlineMarkdown(rest)}</span>`;
             }
-
-            return highlightInlineMarkdown(line);
-        });
-
-        // 末尾补空行保障尾换行与 textarea 滚动高度 1:1 匹配
-        return `${highlighted.join('\n')}${source.endsWith('\n') ? '\n' : ''}`;
-    }
-
-    function syncBackdropWidth() {
-        if (!els.markdownBackdrop || !els.textarea) {
-            return;
+            return `${escapeHtml(lead)}<span class="ed-hl-marker" data-heading-tag="H${hashes.length}">${escapeHtml(hashes)}${escapeHtml(trail)}</span>`;
         }
-        const width = els.textarea.clientWidth;
-        if (width > 0) {
-            els.markdownBackdrop.style.width = `${width}px`;
-        }
-    }
 
-    function syncBackdropScroll() {
-        if (!els.markdownBackdrop || !els.textarea) {
-            return;
+        // 引用块 >
+        const quoteMatch = line.match(/^( {0,3}>+(?:[ \t]?))(.*)$/);
+        if (quoteMatch) {
+            const [, prefix, rest] = quoteMatch;
+            return `<span class="ed-hl-marker">${escapeHtml(prefix)}</span><span class="ed-hl-quote">${highlightInlineMarkdown(rest)}</span>`;
         }
-        els.markdownBackdrop.scrollTop = els.textarea.scrollTop;
-        els.markdownBackdrop.scrollLeft = els.textarea.scrollLeft;
+
+        // 水平分割线
+        if (/^ {0,3}(?:---+|\*\*\*+|___+)[ \t]*$/.test(line)) {
+            return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
+        }
+
+        // Markdown 表格分隔行与数据行
+        if (sepRows.has(lineIdx)) {
+            return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
+        }
+        if (tableRows.has(lineIdx)) {
+            return highlightInlineMarkdown(line, { isTableRow: true });
+        }
+
+        // 无序 / 有序列表标记
+        const listMatch = line.match(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+)(.*)$/);
+        if (listMatch) {
+            const [, marker, rest] = listMatch;
+            return `<span class="ed-hl-marker">${escapeHtml(marker)}</span>${highlightInlineMarkdown(rest)}`;
+        }
+
+        return highlightInlineMarkdown(line);
     }
 
     function syncSyntaxBackdrop() {
-        if (!els.markdownBackdrop || !els.textarea) {
+        const bd = els.markdownBackdrop;
+        const ta = els.textarea;
+        if (!bd || !ta) {
             return;
         }
-        els.textarea.classList.add('has-syntax-backdrop');
-        els.markdownBackdrop.innerHTML = highlightMarkdownSource(els.textarea.value);
-        syncBackdropWidth();
-        syncBackdropScroll();
+        ta.classList.add('has-syntax-backdrop');
+        const source = String(ta.value ?? '');
+        if (!source) {
+            if (backdropLineNodes.length > 0 || bd.childNodes.length > 0) {
+                bd.textContent = '';
+                backdropLineNodes = [];
+                backdropLineKeys = [];
+            }
+            if (ta.scrollTop !== 0) ta.scrollTop = 0;
+            return;
+        }
+
+        const lines = source.split('\n');
+        const { tableRows, sepRows } = source.includes('|')
+            ? computeTableLineSet(lines)
+            : { tableRows: new Set(), sepRows: new Set() };
+        const stateFlags = { fence: '', inDisplayMath: false, inHtmlComment: false };
+        const endsWithNewline = source.endsWith('\n');
+        const lineCount = lines.length;
+
+        // 按行增量 diff：打字通常只改 1 行，避免 21KB 长文每键重建 3000+ DOM 节点
+        const fragment = lineCount > backdropLineNodes.length ? document.createDocumentFragment() : null;
+        for (let i = 0; i < lineCount; i += 1) {
+            const line = lines[i];
+            const suffix = i < lineCount - 1 ? '\n' : (endsWithNewline ? '\n' : '');
+            const isSep = sepRows.has(i) ? 1 : 0;
+            const isTbl = tableRows.has(i) ? 1 : 0;
+            const preState = `${stateFlags.fence}|${stateFlags.inDisplayMath ? 1 : 0}|${stateFlags.inHtmlComment ? 1 : 0}|${isSep}|${isTbl}`;
+            const cacheKey = `${preState}\0${line}${suffix}`;
+
+            // 无论该行是否命中缓存，都必须推进块级状态机（围栏/公式/注释）
+            let html = null;
+            if (backdropLineKeys[i] !== cacheKey) {
+                html = `${highlightSingleMarkdownLine(line, i, stateFlags, tableRows, sepRows)}${suffix}`;
+            } else {
+                // 快速推进状态机，无需跑行内正则
+                if (stateFlags.inHtmlComment) {
+                    if (line.includes('-->')) stateFlags.inHtmlComment = false;
+                } else {
+                    const fm = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+                    if (fm) {
+                        const marker = fm[1];
+                        if (!stateFlags.fence) {
+                            stateFlags.fence = marker[0].repeat(marker.length);
+                        } else if (marker[0] === stateFlags.fence[0] && marker.length >= stateFlags.fence.length && !fm[2].trim()) {
+                            stateFlags.fence = '';
+                        }
+                    } else if (!stateFlags.fence) {
+                        const trimmed = line.trim();
+                        if (stateFlags.inDisplayMath) {
+                            if (trimmed === '$$' || trimmed.endsWith('$$')) stateFlags.inDisplayMath = false;
+                        } else if (trimmed === '$$' || (trimmed.startsWith('$$') && !trimmed.slice(2).includes('$$'))) {
+                            stateFlags.inDisplayMath = true;
+                        } else if (trimmed.startsWith('<!--') && !line.includes('-->')) {
+                            stateFlags.inHtmlComment = true;
+                        }
+                    }
+                }
+            }
+
+            if (i < backdropLineNodes.length) {
+                if (html !== null) {
+                    backdropLineNodes[i].innerHTML = html;
+                    backdropLineKeys[i] = cacheKey;
+                }
+            } else {
+                const span = document.createElement('span');
+                span.className = 'ed-hl-line';
+                span.innerHTML = html !== null ? html : `${highlightSingleMarkdownLine(line, i, stateFlags, tableRows, sepRows)}${suffix}`;
+                backdropLineNodes.push(span);
+                backdropLineKeys.push(cacheKey);
+                fragment.appendChild(span);
+            }
+        }
+
+        if (fragment && fragment.childNodes.length) {
+            bd.appendChild(fragment);
+        }
+        while (backdropLineNodes.length > lineCount) {
+            backdropLineNodes.pop().remove();
+            backdropLineKeys.pop();
+        }
+        if (ta.scrollTop !== 0) {
+            ta.scrollTop = 0;
+        }
     }
 
     function stripColorSpans(text) {
@@ -2078,9 +2150,21 @@
             return;
         }
         const isPreviewOnly = els.shell?.dataset.view === 'preview';
-        const table = (state.activeSlug && !isPreviewOnly)
-            ? parseMarkdownTableAtCursor(els.textarea.value, els.textarea.selectionStart)
-            : null;
+        if (!state.activeSlug || isPreviewOnly) {
+            els.tableContextBar.setAttribute('hidden', '');
+            return;
+        }
+        // O(1) 快路径：当前光标所在行不含 | 时直接跳过全文表格扫描
+        const val = els.textarea.value;
+        const pos = els.textarea.selectionStart;
+        const lineStart = val.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+        const nextNl = val.indexOf('\n', pos);
+        const lineEnd = nextNl === -1 ? val.length : nextNl;
+        if (!val.slice(lineStart, lineEnd).includes('|')) {
+            els.tableContextBar.setAttribute('hidden', '');
+            return;
+        }
+        const table = parseMarkdownTableAtCursor(val, pos);
 
         if (!table) {
             els.tableContextBar.setAttribute('hidden', '');
@@ -2716,22 +2800,108 @@
         }
     }
 
-    function updateCursorStat() {
-        const value = els.textarea.value.slice(0, els.textarea.selectionStart);
-        const lines = value.split('\n');
-        const line = lines.length;
-        const col = lines[lines.length - 1].length + 1;
-        els.statCursor.textContent = `行 ${line}, 列 ${col}`;
-        syncTableContextBar();
+    let caretScrollRaf = 0;
+
+    function measureCaretRectInLine(lineNode, colOffset) {
+        const walker = document.createTreeWalker(lineNode, NodeFilter.SHOW_TEXT);
+        let acc = 0;
+        let lastNode = null;
+        let node;
+        while ((node = walker.nextNode())) {
+            const len = node.nodeValue.length;
+            lastNode = node;
+            if (colOffset <= acc + len) {
+                const local = Math.max(0, Math.min(len, colOffset - acc));
+                const range = document.createRange();
+                if (local < len && node.nodeValue[local] !== '\n') {
+                    range.setStart(node, local);
+                    range.setEnd(node, local + 1);
+                } else if (local > 0) {
+                    range.setStart(node, local - 1);
+                    range.setEnd(node, local);
+                } else {
+                    range.setStart(node, 0);
+                    range.setEnd(node, 0);
+                }
+                const rect = range.getBoundingClientRect();
+                if (rect.height > 0) {
+                    return rect;
+                }
+            }
+            acc += len;
+        }
+        if (lastNode && lastNode.nodeValue.length > 0) {
+            const range = document.createRange();
+            const endPos = Math.max(0, lastNode.nodeValue.length - (lastNode.nodeValue.endsWith('\n') ? 1 : 0));
+            range.setStart(lastNode, Math.max(0, endPos - 1));
+            range.setEnd(lastNode, endPos);
+            const rect = range.getBoundingClientRect();
+            if (rect.height > 0) {
+                return rect;
+            }
+        }
+        return lineNode.getBoundingClientRect();
     }
 
-    function handleEditorChanged() {
+    function ensureCaretInView(lineIdx, colOffset) {
+        if (caretScrollRaf) {
+            window.cancelAnimationFrame(caretScrollRaf);
+        }
+        caretScrollRaf = window.requestAnimationFrame(() => {
+            caretScrollRaf = 0;
+            const scroller = els.editorScroll;
+            const lineNode = backdropLineNodes[lineIdx];
+            if (!scroller || !lineNode) {
+                return;
+            }
+            // 按光标所在真实视觉折行位置滚动，避免超长折行段落在首尾来回跳滚
+            const scRect = scroller.getBoundingClientRect();
+            const caretRect = measureCaretRectInLine(lineNode, colOffset);
+            const caretTop = caretRect.top - scRect.top + scroller.scrollTop;
+            const caretBottom = caretTop + (caretRect.height || 24);
+            const padTop = 36;
+            const padBottom = 64;
+            if (caretTop < scroller.scrollTop + padTop) {
+                scroller.scrollTop = Math.max(0, caretTop - padTop);
+            } else if (caretBottom > scroller.scrollTop + scroller.clientHeight - padBottom) {
+                scroller.scrollTop = Math.max(0, caretBottom - scroller.clientHeight + padBottom);
+            }
+        });
+    }
+
+    function updateCursorStat({ keepVisible = false } = {}) {
+        const val = els.textarea.value;
+        // 向下/向右扩展选区时追踪活动端（selectionEnd），避免 Shift+Down 回滚到锚点
+        const pos = els.textarea.selectionDirection === 'backward'
+            ? els.textarea.selectionStart
+            : els.textarea.selectionEnd;
+        let line = 1;
+        let lastNl = -1;
+        for (let i = 0; i < pos; i += 1) {
+            if (val.charCodeAt(i) === 10) {
+                line += 1;
+                lastNl = i;
+            }
+        }
+        const col = pos - lastNl;
+        els.statCursor.textContent = `行 ${line}, 列 ${col}`;
+        syncTableContextBar();
+        if (keepVisible) {
+            ensureCaretInView(line - 1, col - 1);
+        }
+    }
+
+    let isTextareaComposing = false;
+
+    function handleEditorChanged({ deferPreview = false } = {}) {
         state.editRevision += 1;
         setDirty(true);
         syncSyntaxBackdrop();
         updatePreviewHeader();
-        updateCursorStat();
-        schedulePreview();
+        updateCursorStat({ keepVisible: document.activeElement === els.textarea });
+        if (!deferPreview) {
+            schedulePreview();
+        }
     }
 
     function suggestSlugClient(title) {
@@ -2881,46 +3051,25 @@
         });
     }
 
-    function measureSourceHeadings(textarea) {
-        const mirror = document.createElement('div');
-        mirror.className = 'ed-textarea ed-scroll-measure';
-        mirror.style.width = textarea.clientWidth + 'px';
-        mirror.textContent = textarea.value;
-        mirror.setAttribute('aria-hidden', 'true');
-        textarea.after(mirror);
-
-        const top = mirror.getBoundingClientRect().top;
-        const text = mirror.firstChild;
-        const range = document.createRange();
-        const headings = [];
-        let fence = '';
-        // 用与文本框等宽的文本测量软换行后的位置，跳过代码块里的标题示例。
-        const markers = /^ {0,3}(#{1,6}(?=[ \t]|$)|`{3,}|~{3,})(.*)$/gm;
-        for (const match of textarea.value.matchAll(markers)) {
-            const marker = match[1];
-            if (marker[0] !== '#') {
-                if (!fence) {
-                    fence = marker;
-                } else if (marker.startsWith(fence) && !match[2].trim()) {
-                    fence = '';
-                }
-            } else if (!fence) {
-                range.setStart(text, match.index);
-                range.setEnd(text, match.index + 1);
-                headings.push({ tag: 'H' + marker.length, top: range.getBoundingClientRect().top - top });
-            }
-        }
-        mirror.remove();
-        return headings;
-    }
-
     function initScrollSync() {
-        const edit = els.textarea;
+        const edit = els.editorScroll || els.textarea;
         const preview = els.panePreview;
         const expectedScroll = new WeakMap();
-        let sourceWidth;
-        let sourceBody;
-        let sourceHeadings = [];
+
+        function collectBackdropHeadings() {
+            const nodes = els.markdownBackdrop?.querySelectorAll('[data-heading-tag]');
+            if (!nodes || !nodes.length) {
+                return [];
+            }
+            const headings = [];
+            nodes.forEach((node) => {
+                headings.push({
+                    tag: node.dataset.headingTag,
+                    top: node.offsetTop,
+                });
+            });
+            return headings;
+        }
 
         function sync(from) {
             if (!els.syncScrollCheckbox.checked || els.shell.dataset.view !== 'split') return;
@@ -2928,11 +3077,7 @@
             const previewEnd = preview.scrollHeight - preview.clientHeight;
             if (editEnd <= 0 || previewEnd <= 0) return;
 
-            if (sourceBody !== edit.value || sourceWidth !== edit.clientWidth) {
-                sourceBody = edit.value;
-                sourceWidth = edit.clientWidth;
-                sourceHeadings = measureSourceHeadings(edit);
-            }
+            const sourceHeadings = collectBackdropHeadings();
             const rendered = els.previewContent.querySelectorAll(':scope > :is(h1,h2,h3,h4,h5,h6)');
             const points = [{ edit: 0, preview: 0 }];
             if (rendered.length === sourceHeadings.length && sourceHeadings.every((h, i) => h.tag === rendered[i].tagName)) {
@@ -2953,20 +3098,23 @@
             const nextIndex = points.findIndex((point, i) => i > 0 && point[source] >= offset);
             const before = points[nextIndex - 1];
             const after = points[nextIndex];
-            const fraction = (offset - before[source]) / (after[source] - before[source]);
-            to.scrollTop = before[target] + fraction * (after[target] - before[target]);
+            const span = after[source] - before[source];
+            const fraction = span > 0 ? (offset - before[source]) / span : 0;
+            const targetTop = before[target] + fraction * (after[target] - before[target]);
+            to.scrollTop = targetTop;
             expectedScroll.set(to, to.scrollTop);
-            if (to === edit) {
-                syncBackdropScroll();
-            }
         }
 
-        edit.addEventListener('scroll', syncBackdropScroll, { passive: true });
         for (const pane of [edit, preview]) {
             pane.addEventListener('scroll', () => {
                 const expected = expectedScroll.get(pane);
-                expectedScroll.delete(pane);
-                if (pane.scrollTop !== expected) sync(pane);
+                if (expected !== undefined) {
+                    expectedScroll.delete(pane);
+                    if (Math.abs(pane.scrollTop - expected) <= 2) {
+                        return;
+                    }
+                }
+                sync(pane);
             }, { passive: true });
         }
         const alignFromEditor = () => {
@@ -2978,7 +3126,6 @@
         els.paneEdit.addEventListener('ed-snap-end', alignFromEditor);
         els.syncScrollCheckbox.addEventListener('change', alignFromEditor);
         const observer = new ResizeObserver(() => {
-            syncBackdropWidth();
             alignFromEditor();
         });
         observer.observe(edit);
@@ -3110,14 +3257,32 @@
             input.addEventListener('change', handleEditorChanged);
         });
 
-        els.textarea.addEventListener('input', () => {
+        els.textarea.addEventListener('compositionstart', () => {
+            isTextareaComposing = true;
+            // 中止尚未触发的预览防抖，防止把中文输入法中间拼音推到预览区
+            window.clearTimeout(state.previewTimer);
+            state.previewSeq += 1;
+        });
+        els.textarea.addEventListener('compositionend', () => {
+            isTextareaComposing = false;
+            handleEditorChanged();
+        });
+        els.textarea.addEventListener('input', (event) => {
             if (!isProgrammaticTextareaEdit) {
-                handleEditorChanged();
+                handleEditorChanged({ deferPreview: isTextareaComposing || Boolean(event.isComposing) });
             }
         });
-        els.textarea.addEventListener('click', updateCursorStat);
-        els.textarea.addEventListener('keyup', updateCursorStat);
-        els.textarea.addEventListener('select', updateCursorStat);
+        els.textarea.addEventListener('scroll', () => {
+            if (els.textarea.scrollTop !== 0) {
+                els.textarea.scrollTop = 0;
+            }
+        }, { passive: true });
+        els.textarea.addEventListener('click', () => updateCursorStat());
+        els.textarea.addEventListener('keyup', (event) => {
+            const navKey = /^(?:Arrow|Page|Home|End)/.test(event.key);
+            updateCursorStat({ keepVisible: navKey });
+        });
+        els.textarea.addEventListener('select', () => updateCursorStat());
 
         // Tab / Shift+Tab（表格内跳格+自动加行，正文内缩进且支持 ⌘Z 撤回），Escape 退出焦点，⌘B/⌘I 格式
         els.textarea.addEventListener('keydown', (event) => {

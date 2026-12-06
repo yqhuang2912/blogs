@@ -2191,7 +2191,11 @@ async function initRecentPosts(rootPrefix, postsArg) {
             posts = await loadAndCachePosts(rootPrefix);
         } catch (error) {
             console.error('加载最新文章失败', error);
-            containers.forEach((c) => { c.innerHTML = '<li><span class="list-loading">加载失败</span></li>'; });
+            containers.forEach((c) => {
+                if (!(c.dataset.prerendered === 'true' && c.children.length > 0)) {
+                    c.innerHTML = '<li><span class="list-loading">加载失败</span></li>';
+                }
+            });
             return;
         }
     }
@@ -2211,6 +2215,18 @@ async function initRecentPosts(rootPrefix, postsArg) {
         .slice(0, 5);
 
     containers.forEach((container) => {
+        if (container.dataset.prerendered === 'true') {
+            const existingLinks = Array.from(container.querySelectorAll('a'));
+            const isSame = existingLinks.length === sortedPosts.length
+                && existingLinks.every((a, i) => (
+                    a.textContent === (sortedPosts[i].title || '未命名文章')
+                    && a.getAttribute('href') === resolveComponentLink(sortedPosts[i].link, rootPrefix)
+                ));
+            if (isSame) {
+                return;
+            }
+            delete container.dataset.prerendered;
+        }
         container.innerHTML = '';
         sortedPosts.forEach((post) => {
             const li = document.createElement('li');
@@ -2951,6 +2967,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             initIndexPage(rootPrefix, { animateList: true });
         });
     } else {
+        // 先执行纯本地 DOM 增强（代码块、表格滚影），不等待目录网络请求，降低首屏感知延迟
+        enhanceResponsiveTables(document.body);
+        enhanceCodeBlocks(document.body);
+        initScrollShadows(document.body);
+        highlightCodeBlocks(document.body);
+
         const [posts] = await Promise.all([
             loadAndCachePosts(rootPrefix, { lightweight: true }).catch(() => []),
             ensurePostEnhancements(rootPrefix),
@@ -2964,9 +2986,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         await initTagCloud(rootPrefix, posts, initialTag);
         await initRecentPosts(rootPrefix, posts);
 
-        enhanceResponsiveTables(document.body);
-        enhanceCodeBlocks(document.body);
-        initScrollShadows(document.body);
         if (typeof initContentOverview === 'function') initContentOverview();
         if (typeof initHeadingAnchors === 'function') initHeadingAnchors();
         if (typeof initReadingProgress === 'function') initReadingProgress();
@@ -2974,7 +2993,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (typeof initImageLightbox === 'function') initImageLightbox();
         if (typeof initPdfDownload === 'function') initPdfDownload();
 
-        highlightCodeBlocks(document.body);
         typesetMath(document.body).then(() => {
             if (typeof initEquationReferences === 'function') initEquationReferences();
         });

@@ -91,6 +91,67 @@ function escapeHtml(value) {
     });
 }
 
+const HTML_MINIFY_SKIP_TAGS = new Set(['pre', 'code', 'script', 'style', 'textarea']);
+const HTML_INLINE_TAGS = new Set([
+    'a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'button', 'cite', 'code', 'data', 'dfn', 'em',
+    'i', 'img', 'input', 'kbd', 'label', 'mark', 'q', 's', 'samp', 'select', 'small',
+    'span', 'strong', 'sub', 'sup', 'svg', 'time', 'u', 'var', 'wbr',
+]);
+const HTML_BLOCK_CONTAINERS = new Set([
+    'html', 'head', 'body', 'header', 'nav', 'main', 'section', 'article', 'aside',
+    'footer', 'div', 'ul', 'ol', 'dl', 'table', 'thead', 'tbody', 'tfoot', 'tr',
+    'figure', 'form', 'fieldset', 'colgroup',
+]);
+
+function minifyPublicHtml(html) {
+    const raw = String(html ?? '');
+    const $ = cheerio.load(raw, { decodeEntities: false });
+
+    const walk = (node) => {
+        if (!node || !Array.isArray(node.children)) {
+            return;
+        }
+        const parentTag = node.type === 'tag' ? String(node.name || '').toLowerCase() : '';
+        if (HTML_MINIFY_SKIP_TAGS.has(parentTag)) {
+            return;
+        }
+        const children = node.children.slice();
+        for (const child of children) {
+            if (child.type === 'comment') {
+                if (!/^\s*more\s*$/i.test(child.data || '')) {
+                    $(child).remove();
+                }
+                continue;
+            }
+            if (child.type === 'text') {
+                const text = child.data || '';
+                if (!/[\r\n]/.test(text)) {
+                    continue;
+                }
+                const isWhitespaceOnly = /^[ \t\r\n]+$/.test(text);
+                if (isWhitespaceOnly && HTML_BLOCK_CONTAINERS.has(parentTag)) {
+                    const prevTag = child.prev?.type === 'tag' ? String(child.prev.name || '').toLowerCase() : '';
+                    const nextTag = child.next?.type === 'tag' ? String(child.next.name || '').toLowerCase() : '';
+                    const touchesInline = HTML_INLINE_TAGS.has(prevTag) || HTML_INLINE_TAGS.has(nextTag);
+                    if (!touchesInline) {
+                        $(child).remove();
+                        continue;
+                    }
+                }
+                // 保留行内元素间的单个空格，只把跨行缩进折叠成单空格
+                child.data = text.replace(/[ \t]*\r?\n[ \t]*/g, ' ');
+                continue;
+            }
+            if (child.type === 'tag') {
+                walk(child);
+            }
+        }
+    };
+
+    walk($.root()[0]);
+    return $.html().trim();
+}
+
 function stripMathAndNormalize(text) {
     return String(text ?? '')
         .replace(/\$\$[\s\S]*?\$\$/g, ' ')
@@ -769,7 +830,7 @@ async function transformHtmlDocument(html, {
         });
         const recentHtml = renderRecentPostsItemsHtml(sortedPosts, rootPrefix);
         $('[data-recent-posts]').each((_, node) => {
-            $(node).html(recentHtml);
+            $(node).attr('data-prerendered', 'true').html(recentHtml);
         });
         const tagHtml = renderTagCloudItemsHtml(sortedPosts, rootPrefix);
         if (tagHtml) {
@@ -1034,7 +1095,7 @@ async function optimizeHtml() {
             dimCache,
         });
 
-        await fs.writeFile(file, transformed, 'utf8');
+        await fs.writeFile(file, minifyPublicHtml(transformed), 'utf8');
     }
 
     // 生成懒加载全文检索索引、RSS、Sitemap 与品牌一致 404 页
@@ -1055,14 +1116,14 @@ async function optimizeHtml() {
         false,
     );
     $notFoundNav('[data-category-nav]').html(renderCategoryNavItemsHtml(sortedPosts, notFoundRootPrefix));
-    $notFoundNav('[data-recent-posts]').html(renderRecentPostsItemsHtml(sortedPosts, notFoundRootPrefix));
+    $notFoundNav('[data-recent-posts]').attr('data-prerendered', 'true').html(renderRecentPostsItemsHtml(sortedPosts, notFoundRootPrefix));
     const navbarHtml = $notFoundNav.html().trim();
     const footerHtml = (await fs.readFile(path.join(partialsDir, 'footer.html'), 'utf8'))
         .replace(/\{\{ROOT\}\}/g, notFoundRootPrefix)
         .trim();
     await fs.writeFile(
         path.join(OUTPUT, '404.html'),
-        buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, rootPrefix: notFoundRootPrefix }),
+        minifyPublicHtml(buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, rootPrefix: notFoundRootPrefix })),
         'utf8',
     );
     // 所有 HTML 均已完成静态内联，生产产物移除冗余的 partials/ 目录
@@ -1141,7 +1202,7 @@ async function buildRemoteEditorBundle({ styleHash = '' } = {}) {
     });
 
     await Promise.all([
-        fs.writeFile(path.join(editOutDir, 'index.html'), remoteHtml, 'utf8'),
+        fs.writeFile(path.join(editOutDir, 'index.html'), minifyPublicHtml(remoteHtml), 'utf8'),
         fs.writeFile(path.join(editOutDir, 'editor.css'), editorCss, 'utf8'),
         fs.writeFile(path.join(editOutDir, 'markdown-utils.js'), markdownUtils, 'utf8'),
         fs.writeFile(path.join(editOutDir, 'github-adapter.js'), adapterJs, 'utf8'),
