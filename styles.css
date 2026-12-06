@@ -960,9 +960,32 @@ mjx-container[display="true"] {
 
 .related-posts-list {
     list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+}
+
+.related-posts-list li {
+    position: relative;
+    margin-bottom: 3px;
+    padding: 3px 0 3px 13px;
+    line-height: 1.55;
+}
+
+.related-posts-list li:last-child {
+    margin-bottom: 0;
+}
+
+.related-posts-list li::before {
+    content: "›";
+    position: absolute;
+    left: 0;
+    top: 2px;
+    color: var(--accent-lime);
+    font-size: 13px;
+    transition: transform var(--dur-state) var(--ease-spring);
+}
+
+.related-posts-list li:hover::before,
+.related-posts-list li:focus-within::before {
+    transform: translateX(2px);
 }
 
 .related-post-link {
@@ -970,20 +993,20 @@ mjx-container[display="true"] {
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
-    padding: 5px 6px;
-    border-radius: 5px;
     color: var(--link-sidebar);
-    font-size: 13px;
-    line-height: 1.5;
-    transition: background-color var(--dur-micro) var(--ease-standard),
-                color var(--dur-micro) var(--ease-standard),
+    font-size: 12.5px;
+    line-height: 1.55;
+    transition: color var(--dur-micro) var(--ease-standard),
                 transform var(--dur-state) var(--ease-spring);
 }
 
 .related-post-link:hover {
-    background: var(--bg-surface);
     color: var(--link-hover);
     transform: translateX(3px);
+}
+
+.related-post-link:active {
+    transform: translateX(2px) scale(0.99);
 }
 
 .related-post-meta {
