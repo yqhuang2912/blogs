@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T06:25:44.606Z",
+  "generatedAt": "2026-12-06T06:43:59.896Z",
   "postCount": 34,
   "posts": [
     {
@@ -336,8 +336,8 @@
       ],
       "summary": [
         {
-          "type": "ul",
-          "html": "<ul><li>base容器：runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404</li></ul>"
+          "type": "p",
+          "html": "base容器：runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"
         },
         {
           "type": "p",
