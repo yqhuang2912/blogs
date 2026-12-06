@@ -1041,13 +1041,30 @@
         return state.mathReadyPromise;
     }
 
+    function collectPreviewPreElements(container) {
+        if (!container) {
+            return [];
+        }
+        const list = [];
+        if (container.matches?.('pre')) {
+            list.push(container);
+        }
+        if (typeof container.querySelectorAll === 'function') {
+            container.querySelectorAll('pre').forEach((pre) => list.push(pre));
+        }
+        return list;
+    }
+
     function enhancePreviewCodeBlocks(container) {
-        container.querySelectorAll('pre').forEach((pre) => {
+        collectPreviewPreElements(container).forEach((pre) => {
             if (pre.closest('.code-block') || !pre.parentNode) {
                 return;
             }
             const wrapper = document.createElement('div');
             wrapper.className = 'code-block';
+            if (pre._edRawKey) {
+                wrapper._edRawKey = pre._edRawKey;
+            }
             const body = document.createElement('div');
             body.className = 'code-body';
             const scroll = document.createElement('div');
@@ -1056,6 +1073,7 @@
             wrapper.appendChild(body);
             body.appendChild(scroll);
             scroll.appendChild(pre);
+            pre.dataset.codeEnhanced = 'true';
             pre.classList.add('line-numbers');
 
             const code = pre.querySelector('code');
@@ -1073,7 +1091,13 @@
     }
 
     async function highlightPreviewCode(container) {
-        const codes = container.querySelectorAll('pre code');
+        const codes = [];
+        collectPreviewPreElements(container).forEach((pre) => {
+            const code = pre.querySelector(':scope > code');
+            if (code) {
+                codes.push(code);
+            }
+        });
         if (!codes.length) {
             return;
         }
