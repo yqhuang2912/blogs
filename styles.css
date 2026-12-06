@@ -114,6 +114,10 @@
     --tag-chip-bg: transparent;
     --tag-chip-border: transparent;
     --tag-chip-ink: #056905;
+    --tag-tier-high: #145a1e;
+    --tag-tier-mid: #276e31;
+    --tag-tier-low: #537162;
+    --tag-count-ink: #728799;
     --tag-chip-hover-bg: rgba(5, 105, 5, 0.08);
     --tag-chip-active-bg: #3e6b21;
     --tag-chip-active-ink: #fff;
@@ -241,6 +245,10 @@
         --tag-chip-bg: transparent;
         --tag-chip-border: transparent;
         --tag-chip-ink: #6bc972;
+        --tag-tier-high: #7dd984;
+        --tag-tier-mid: #63b96c;
+        --tag-tier-low: #8ea59c;
+        --tag-count-ink: #7688a1;
         --tag-chip-hover-bg: rgba(107, 201, 114, 0.12);
         --tag-chip-active-bg: #488a28;
         --tag-chip-active-ink: #fff;
@@ -3150,17 +3158,18 @@ h1.post-title {
 .tag-cloud {
     display: flex;
     flex-wrap: wrap;
-    column-gap: 6px;
-    row-gap: 1px;
+    align-items: baseline;
+    column-gap: 10px;
+    row-gap: 2px;
 }
 
 .tag-cloud a {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
+    gap: 2px;
     font-size: 12px;
     line-height: 1.5;
-    padding: 0 3px;
-    border-radius: 3px;
+    padding: 1px 0;
     border: 0;
     background: transparent;
     text-decoration: none;
@@ -3169,27 +3178,90 @@ h1.post-title {
 
 .tag-cloud a:link,
 .tag-cloud a:visited {
-    color: var(--tag-chip-ink);
+    color: var(--tag-tier-mid);
 }
 
-.tag-cloud a:hover {
-    color: var(--link-hover);
+.tag-cloud a.is-tier-high:link,
+.tag-cloud a.is-tier-high:visited {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--tag-tier-high);
 }
 
-.tag-cloud a:active {
+.tag-cloud a.is-tier-low:link,
+.tag-cloud a.is-tier-low:visited {
+    font-size: 11.5px;
+    color: var(--tag-tier-low);
+}
+
+.tag-cloud .tag-count {
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--tag-count-ink);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    transition: color var(--dur-micro) var(--ease-standard);
+}
+
+.tag-cloud a.tag-item:hover,
+.tag-cloud a.tag-item:active {
     color: var(--link-hover);
     text-decoration: none;
 }
 
-.tag-cloud a.active,
-.tag-cloud a[aria-current="page"] {
-    background: var(--tag-chip-active-bg);
-    color: var(--tag-chip-active-ink);
-    font-weight: 600;
+.tag-cloud a.tag-item:hover .tag-count,
+.tag-cloud a.tag-item:active .tag-count {
+    color: var(--link-hover);
 }
 
-.tag-cloud a.active:hover {
-    color: var(--tag-chip-active-ink);
+.tag-cloud a.active,
+.tag-cloud a.active:link,
+.tag-cloud a.active:visited,
+.tag-cloud a[aria-current="page"] {
+    color: var(--link-hover);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
+}
+
+.tag-cloud a.active .tag-count,
+.tag-cloud a[aria-current="page"] .tag-count {
+    color: var(--link-hover);
+}
+
+.tag-cloud:not(.is-expanded) a[data-tag-overflow="true"] {
+    display: none;
+}
+
+.tag-cloud-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-top: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--tag-count-ink);
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: color var(--dur-micro) var(--ease-standard);
+}
+
+.tag-cloud-toggle:hover {
+    color: var(--link-hover);
+}
+
+.tag-cloud-toggle-chevron {
+    display: inline-block;
+    font-size: 10px;
+    transition: transform var(--dur-state) var(--ease-spring);
+}
+
+.tag-cloud-toggle[aria-expanded="true"] .tag-cloud-toggle-chevron {
+    transform: rotate(180deg);
 }
 
 /* 最新文章 / 随机文章 */
@@ -3866,18 +3938,45 @@ code {
     color: #cfd6df;
 }
 
-.mobile-drawer .tag-cloud a {
+.mobile-drawer .tag-cloud a,
+.mobile-drawer .tag-cloud a:link,
+.mobile-drawer .tag-cloud a:visited {
     background: transparent;
-    color: #d6e6f9;
+    color: #c9d9ee;
 }
 
-.mobile-drawer .tag-cloud a:hover {
+.mobile-drawer .tag-cloud a.is-tier-high:link,
+.mobile-drawer .tag-cloud a.is-tier-high:visited {
+    color: #eef5ff;
+}
+
+.mobile-drawer .tag-cloud a.is-tier-low:link,
+.mobile-drawer .tag-cloud a.is-tier-low:visited {
+    color: #9bb0ca;
+}
+
+.mobile-drawer .tag-cloud .tag-count {
+    color: rgba(214, 230, 249, 0.52);
+}
+
+.mobile-drawer .tag-cloud a.tag-item:hover,
+.mobile-drawer .tag-cloud a.tag-item:hover .tag-count {
     color: var(--accent-lime);
 }
 
-.mobile-drawer .tag-cloud a.active {
-    background: var(--accent-lime);
-    color: #1c2408;
+.mobile-drawer .tag-cloud a.active,
+.mobile-drawer .tag-cloud a.active:link,
+.mobile-drawer .tag-cloud a.active:visited {
+    background: transparent;
+    color: var(--accent-lime);
+}
+
+.mobile-drawer .tag-cloud-toggle {
+    color: rgba(214, 230, 249, 0.68);
+}
+
+.mobile-drawer .tag-cloud-toggle:hover {
+    color: var(--accent-lime);
 }
 
 .mobile-drawer .recent-posts li {

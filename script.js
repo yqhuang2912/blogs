@@ -2113,8 +2113,28 @@ async function initTagCloud(rootPrefix, postsArg, activeTag) {
 
         section.removeAttribute('hidden');
 
-        // 已渲染过则原地更新激活态，保留柔和过渡
+        const TAG_CLOUD_COLLAPSE_LIMIT = 15;
+        const activeIndex = activeNormalized
+            ? entries.findIndex(({ name }) => normalizeTagValue(name) === activeNormalized)
+            : -1;
+        const syncToggle = (toggleBtn, totalCount) => {
+            if (!toggleBtn) {
+                return;
+            }
+            const expanded = cloud.classList.contains('is-expanded');
+            toggleBtn.setAttribute('aria-expanded', String(expanded));
+            const labelSpan = toggleBtn.querySelector('.tag-cloud-toggle-label');
+            if (labelSpan) {
+                labelSpan.textContent = expanded ? '收起标签' : `全部 ${totalCount} 个标签`;
+            }
+        };
+
+        // 已渲染过则原地更新激活态，保留柔和过渡；若激活标签落在折叠区则自动展开
         if (cloud.dataset.initialized === 'true') {
+            if (activeIndex >= TAG_CLOUD_COLLAPSE_LIMIT) {
+                cloud.classList.add('is-expanded');
+                syncToggle(section.querySelector('.tag-cloud-toggle'), entries.length);
+            }
             cloud.querySelectorAll('.tag-item').forEach((link) => {
                 const tagKey = link.dataset.tagKey || '';
                 const isActive = Boolean(activeNormalized) && tagKey === activeNormalized;
@@ -2130,12 +2150,23 @@ async function initTagCloud(rootPrefix, postsArg, activeTag) {
 
         cloud.innerHTML = '';
 
-        const appendTag = (label, value, isActive) => {
+        const appendTag = (label, value, count, idx, isActive) => {
             const link = document.createElement('a');
-            link.className = 'tag-item';
+            const tier = count >= 3 ? ' is-tier-high' : (count === 1 ? ' is-tier-low' : '');
+            link.className = `tag-item${tier}`;
             link.href = buildTagHref(rootPrefix, value);
             link.textContent = label;
+            if (count >= 2) {
+                const badge = document.createElement('span');
+                badge.className = 'tag-count';
+                badge.setAttribute('aria-hidden', 'true');
+                badge.textContent = String(count);
+                link.appendChild(badge);
+            }
             link.dataset.tagKey = value ? normalizeTagValue(value) : '';
+            if (idx >= TAG_CLOUD_COLLAPSE_LIMIT) {
+                link.dataset.tagOverflow = 'true';
+            }
 
             if (isActive) {
                 link.classList.add('active');
@@ -2169,11 +2200,35 @@ async function initTagCloud(rootPrefix, postsArg, activeTag) {
             cloud.appendChild(link);
         };
 
-        entries.forEach(({ name }) => {
+        entries.forEach(({ name, count }, idx) => {
             const normalized = normalizeTagValue(name);
             const isActive = Boolean(activeNormalized) && normalized === activeNormalized;
-            appendTag(name, name, isActive);
+            appendTag(name, name, count, idx, isActive);
         });
+
+        section.querySelector('.tag-cloud-toggle')?.remove();
+        if (entries.length > TAG_CLOUD_COLLAPSE_LIMIT) {
+            if (activeIndex >= TAG_CLOUD_COLLAPSE_LIMIT) {
+                cloud.classList.add('is-expanded');
+            }
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'tag-cloud-toggle';
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'tag-cloud-toggle-label';
+            const chevronSpan = document.createElement('span');
+            chevronSpan.className = 'tag-cloud-toggle-chevron';
+            chevronSpan.setAttribute('aria-hidden', 'true');
+            chevronSpan.textContent = '▾';
+            toggleBtn.appendChild(labelSpan);
+            toggleBtn.appendChild(chevronSpan);
+            syncToggle(toggleBtn, entries.length);
+            toggleBtn.addEventListener('click', () => {
+                cloud.classList.toggle('is-expanded');
+                syncToggle(toggleBtn, entries.length);
+            });
+            cloud.after(toggleBtn);
+        }
 
         cloud.dataset.initialized = 'true';
     });

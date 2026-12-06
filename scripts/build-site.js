@@ -641,10 +641,14 @@ function renderTagCloudItemsHtml(sortedPosts, rootPrefix) {
         if (b.count !== a.count) return b.count - a.count;
         return a.name.localeCompare(b.name, 'zh-Hans');
     });
+    const collapseLimit = 15;
     return entries
-        .map(({ name }) => {
+        .map(({ name, count }, idx) => {
             const href = `${rootPrefix}index.html?tag=${encodeURIComponent(name)}`;
-            return `<a class="tag-item" href="${escapeHtml(href)}" data-tag-key="${escapeHtml(name.toLowerCase())}">${escapeHtml(name)}</a>`;
+            const tier = count >= 3 ? ' is-tier-high' : (count === 1 ? ' is-tier-low' : '');
+            const overflow = idx >= collapseLimit ? ' data-tag-overflow="true"' : '';
+            const countHtml = count >= 2 ? `<span class="tag-count" aria-hidden="true">${count}</span>` : '';
+            return `<a class="tag-item${tier}" href="${escapeHtml(href)}" data-tag-key="${escapeHtml(name.toLowerCase())}"${overflow}>${escapeHtml(name)}${countHtml}</a>`;
         })
         .join('');
 }
