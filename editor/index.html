@@ -205,6 +205,15 @@
                     </div>
                     <span class="ed-fmt-sep" aria-hidden="true"></span>
                     <div class="ed-fmt-group">
+                        <button type="button" class="ed-fmt-btn" id="table-tool-btn" aria-label="插入或编辑表格" title="表格（插入或可视化编辑）">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                                <line x1="3" y1="10" x2="21" y2="10"></line>
+                                <line x1="3" y1="15" x2="21" y2="15"></line>
+                                <line x1="9" y1="4" x2="9" y2="20"></line>
+                                <line x1="15" y1="4" x2="15" y2="20"></line>
+                            </svg>
+                        </button>
                         <button type="button" class="ed-fmt-btn" data-fmt="more" aria-label="插入首页摘要截断标记" title="插入首页摘要截断标记">
                             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <line x1="4" y1="12" x2="8" y2="12"></line>
@@ -262,6 +271,19 @@
 
             <div class="ed-panes" id="editor-panes">
                 <section class="ed-pane ed-pane-edit" aria-label="Markdown 编辑区">
+                    <div class="ed-table-bar" id="table-context-bar" role="toolbar" aria-label="表格快捷操作" hidden>
+                        <span class="ed-table-bar-label">表格</span>
+                        <button type="button" class="ed-tbl-act is-primary" data-tbl-cmd="open-visual">可视化编辑</button>
+                        <span class="ed-fmt-sep" aria-hidden="true"></span>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-row-above" title="在当前行上方插入一行">+ 上插行</button>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-row-below" title="在当前行下方插入一行">+ 下插行</button>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-col-left" title="在当前列左侧插入一列">+ 左插列</button>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="add-col-right" title="在当前列右侧插入一列">+ 右插列</button>
+                        <span class="ed-fmt-sep" aria-hidden="true"></span>
+                        <button type="button" class="ed-tbl-act" data-tbl-cmd="cycle-align" title="切换当前列对齐方式">对齐</button>
+                        <button type="button" class="ed-tbl-act is-danger" data-tbl-cmd="del-row" title="删除当前行">删行</button>
+                        <button type="button" class="ed-tbl-act is-danger" data-tbl-cmd="del-col" title="删除当前列">删列</button>
+                    </div>
                     <div class="ed-editor-stage">
                         <pre class="ed-syntax-backdrop" id="markdown-backdrop" aria-hidden="true"></pre>
                         <textarea id="markdown-input" class="ed-textarea" spellcheck="false"
@@ -354,6 +376,25 @@
                 <button type="submit" class="ed-primary-btn">创建</button>
             </div>
         </form>
+    </div>
+
+    <!-- macOS 备忘录风格可视化表格编辑器 -->
+    <div class="ed-modal-backdrop" id="table-editor-modal" hidden>
+        <div class="ed-modal ed-modal-table" role="dialog" aria-modal="true" aria-labelledby="table-editor-title">
+            <div class="ed-modal-head">
+                <h2 id="table-editor-title">表格编辑</h2>
+                <button type="button" class="ed-icon-btn" data-close-table-modal aria-label="关闭表格编辑">×</button>
+            </div>
+            <div class="ed-modal-body">
+                <p class="ed-notes-table-hint">像 macOS 备忘录一样操作：点击行/列边缘的 ··· 增删与对齐，Tab 跳格（末格自动加行），Enter 下移。</p>
+                <div class="ed-notes-table-scroll" id="notes-table-host"></div>
+            </div>
+            <div class="ed-modal-foot">
+                <button type="button" class="ed-secondary-btn" data-close-table-modal>取消</button>
+                <button type="button" class="ed-primary-btn" id="table-editor-apply">应用到正文</button>
+            </div>
+            <div class="ed-nt-popover" id="table-handle-popover" role="menu" hidden></div>
+        </div>
     </div>
 
     <!-- 发布草稿确认弹窗 -->

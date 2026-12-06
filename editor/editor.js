@@ -82,6 +82,13 @@
         markdownBackdrop: document.getElementById('markdown-backdrop'),
         textColorBtn: document.getElementById('text-color-btn'),
         textColorMenu: document.getElementById('text-color-menu'),
+        tableToolBtn: document.getElementById('table-tool-btn'),
+        tableContextBar: document.getElementById('table-context-bar'),
+        tableEditorModal: document.getElementById('table-editor-modal'),
+        tableEditorTitle: document.getElementById('table-editor-title'),
+        notesTableHost: document.getElementById('notes-table-host'),
+        tableEditorApply: document.getElementById('table-editor-apply'),
+        tableHandlePopover: document.getElementById('table-handle-popover'),
         textarea: document.getElementById('markdown-input'),
         dropOverlay: document.getElementById('drop-overlay'),
         resizer: document.getElementById('pane-resizer'),
@@ -217,6 +224,11 @@
                 return;
             }
             if (event.key === 'Escape') {
+                if (els.tableHandlePopover && !els.tableHandlePopover.hasAttribute('hidden')) {
+                    event.preventDefault();
+                    closeTableHandlePopover({ restoreFocus: true });
+                    return;
+                }
                 if (openCategoryDropdowns.size > 0) {
                     event.preventDefault();
                     openCategoryDropdowns.forEach((dd) => dd.close({ restoreFocus: true }));
@@ -227,6 +239,10 @@
                 return;
             }
             if (event.key === 'Tab') {
+                // 表格弹窗内单元格 Tab 由备忘录式跳格逻辑接管，仅在弹窗外框焦点循环时拦截
+                if (modalEl === els.tableEditorModal && document.activeElement?.classList?.contains('ed-nt-input')) {
+                    return;
+                }
                 const focusable = getModalFocusable(modalEl);
                 if (!focusable.length) {
                     event.preventDefault();
@@ -246,7 +262,7 @@
 
         document.addEventListener('keydown', onKeyDown, true);
 
-        return function releaseTrap() {
+        return function releaseTrap({ restoreFocus = true } = {}) {
             document.removeEventListener('keydown', onKeyDown, true);
             modalEl.inert = true;
             modalEl.classList.remove('is-open');
@@ -264,7 +280,7 @@
                 }, 170);
                 modalCloseTimers.set(modalEl, timer);
             }
-            if (previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {
+            if (restoreFocus && previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {
                 previouslyFocused.focus({ preventScroll: true });
             }
         };
@@ -475,7 +491,7 @@
         const hasDoc = Boolean(state.activeSlug);
         els.saveBtn.disabled = !hasDoc || busy || !state.dirty;
         els.publishBtn.disabled = !hasDoc || busy;
-        document.querySelectorAll('[data-fmt], #upload-image-btn, #text-color-btn').forEach((btn) => {
+        document.querySelectorAll('[data-fmt], #upload-image-btn, #text-color-btn, #table-tool-btn').forEach((btn) => {
             btn.disabled = !hasDoc || busy;
         });
     }
@@ -1045,6 +1061,88 @@
         }
     }
 
+    let isProgrammaticTextareaEdit = false;
+
+    function replaceTextareaRange(
+        ta,
+        text,
+        start,
+        end,
+        nextSelStart = null,
+        nextSelEnd = null,
+        { preserveUserFocus = false } = {},
+    ) {
+        const safeStart = Math.max(0, Math.min(start, ta.value.length));
+        const safeEnd = Math.max(safeStart, Math.min(end, ta.value.length));
+        const replacement = String(text ?? '');
+        const finalStart = nextSelStart === null ? safeStart + replacement.length : nextSelStart;
+        const finalEnd = nextSelEnd === null ? finalStart : nextSelEnd;
+
+        if (ta.value.slice(safeStart, safeEnd) === replacement) {
+            if (!preserveUserFocus) {
+                ta.focus({ preventScroll: true });
+                ta.setSelectionRange(finalStart, finalEnd);
+            }
+            updateCursorStat();
+            return false;
+        }
+
+        const expected = `${ta.value.slice(0, safeStart)}${replacement}${ta.value.slice(safeEnd)}`;
+        const prevScrollTop = ta.scrollTop;
+        const prevScrollLeft = ta.scrollLeft;
+        const prevActive = document.activeElement;
+        const prevSelStart = ta.selectionStart;
+        const prevSelEnd = ta.selectionEnd;
+
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(safeStart, safeEnd);
+
+        // 通过原生 execCommand 写入，让浏览器把工具栏操作纳入 textarea 原生 ⌘Z / Ctrl+Z 撤销栈
+        let applied = false;
+        isProgrammaticTextareaEdit = true;
+        try {
+            if (typeof document.execCommand === 'function') {
+                if (replacement === '' && safeStart < safeEnd) {
+                    applied = Boolean(document.execCommand('delete', false)) && ta.value === expected;
+                } else {
+                    applied = Boolean(document.execCommand('insertText', false, replacement)) && ta.value === expected;
+                }
+            }
+        } catch {
+            applied = false;
+        } finally {
+            isProgrammaticTextareaEdit = false;
+        }
+
+        if (!applied && ta.value !== expected) {
+            ta.setRangeText(replacement, safeStart, safeEnd, 'end');
+        }
+
+        if (preserveUserFocus) {
+            const delta = replacement.length - (safeEnd - safeStart);
+            const shiftPos = (pos) => {
+                if (pos <= safeStart) return pos;
+                if (pos >= safeEnd) return Math.max(safeStart, pos + delta);
+                return safeStart + replacement.length;
+            };
+            const restoredStart = shiftPos(prevSelStart);
+            const restoredEnd = shiftPos(prevSelEnd);
+            ta.setSelectionRange(restoredStart, restoredEnd);
+            ta.scrollTop = prevScrollTop;
+            ta.scrollLeft = prevScrollLeft;
+            if (prevActive && prevActive !== ta && typeof prevActive.focus === 'function' && document.contains(prevActive)) {
+                prevActive.focus({ preventScroll: true });
+            }
+        } else {
+            ta.setSelectionRange(finalStart, finalEnd);
+            ta.scrollTop = prevScrollTop;
+            ta.scrollLeft = prevScrollLeft;
+        }
+
+        handleEditorChanged();
+        return true;
+    }
+
     function insertTextAtCursor(before, after = '', placeholder = '') {
         if (!state.activeSlug) {
             return;
@@ -1054,15 +1152,19 @@
         const end = ta.selectionEnd;
         const selected = ta.value.slice(start, end) || placeholder;
         const replacement = `${before}${selected}${after}`;
-        ta.setRangeText(replacement, start, end, 'select');
         if (selected === placeholder && placeholder) {
-            ta.setSelectionRange(start + before.length, start + before.length + placeholder.length);
+            replaceTextareaRange(
+                ta,
+                replacement,
+                start,
+                end,
+                start + before.length,
+                start + before.length + placeholder.length,
+            );
         } else {
             const caret = start + replacement.length;
-            ta.setSelectionRange(caret, caret);
+            replaceTextareaRange(ta, replacement, start, end, caret, caret);
         }
-        ta.focus();
-        handleEditorChanged();
     }
 
     function applyFormatAction(action) {
@@ -1132,9 +1234,12 @@
                 reader.readAsDataURL(file);
             });
         } catch (error) {
-            if (state.activeSlug === targetSlug && els.textarea.value.includes(tokenPlaceholder)) {
-                els.textarea.value = els.textarea.value.replace(`\n${tokenPlaceholder}\n`, '');
-                handleEditorChanged();
+            if (state.activeSlug === targetSlug) {
+                const tokenBlock = `\n${tokenPlaceholder}\n`;
+                const idx = els.textarea.value.indexOf(tokenBlock);
+                if (idx !== -1) {
+                    replaceTextareaRange(els.textarea, '', idx, idx + tokenBlock.length, idx, idx, { preserveUserFocus: true });
+                }
             }
             showToast(error.message, { type: 'error' });
             return;
@@ -1154,17 +1259,24 @@
             const safeCaption = escapeHtml(rawAlt);
             const figureMarkup = `<figure>\n  <img src="${escapeHtml(result.markdownPath)}" alt="${safeAltAttr}">\n  <figcaption>${safeCaption}</figcaption>\n</figure>`;
 
-            if (state.activeSlug === targetSlug && els.textarea.value.includes(tokenPlaceholder)) {
-                els.textarea.value = els.textarea.value.replace(tokenPlaceholder, figureMarkup);
-                handleEditorChanged();
-                showToast(`图片已保存到 drafts/images/${result.filename}`, { type: 'success' });
+            if (state.activeSlug === targetSlug) {
+                const idx = els.textarea.value.indexOf(tokenPlaceholder);
+                if (idx !== -1) {
+                    replaceTextareaRange(els.textarea, figureMarkup, idx, idx + tokenPlaceholder.length, null, null, { preserveUserFocus: true });
+                    showToast(`图片已保存到 drafts/images/${result.filename}`, { type: 'success' });
+                } else {
+                    showToast(`图片已保存到 drafts/images/${result.filename}（占位符已被移除）`, { type: 'info', duration: 4500 });
+                }
             } else {
                 showToast(`图片已保存到 drafts/images/${result.filename}（当前已切换文档，未自动插入）`, { type: 'info', duration: 4500 });
             }
         } catch (error) {
-            if (state.activeSlug === targetSlug && els.textarea.value.includes(tokenPlaceholder)) {
-                els.textarea.value = els.textarea.value.replace(`\n${tokenPlaceholder}\n`, '');
-                handleEditorChanged();
+            if (state.activeSlug === targetSlug) {
+                const tokenBlock = `\n${tokenPlaceholder}\n`;
+                const idx = els.textarea.value.indexOf(tokenBlock);
+                if (idx !== -1) {
+                    replaceTextareaRange(els.textarea, '', idx, idx + tokenBlock.length, idx, idx, { preserveUserFocus: true });
+                }
             }
             showToast(`图片上传失败：${error.message}`, { type: 'error' });
         }
@@ -1172,7 +1284,7 @@
 
     const TEXT_COLOR_KEYS = new Set(['crimson', 'amber', 'forest', 'cobalt', 'plum', 'slate']);
 
-    function highlightInlineMarkdown(line) {
+    function highlightInlineMarkdown(line, { isTableRow = false } = {}) {
         if (!line) {
             return '';
         }
@@ -1191,6 +1303,13 @@
             if (ch === '\\' && i + 1 < len) {
                 appendPlain(line.slice(i, i + 2));
                 i += 2;
+                continue;
+            }
+
+            // 表格列分隔竖线淡化，突出单元格内容
+            if (isTableRow && ch === '|') {
+                out += '<span class="ed-hl-marker">|</span>';
+                i += 1;
                 continue;
             }
 
@@ -1303,13 +1422,110 @@
         return out;
     }
 
+    function isMarkdownTableSeparatorLine(line) {
+        const raw = String(line ?? '');
+        // 4 空格或制表符缩进在 Markdown 中属于缩进代码块，不视为表格
+        if (/^(?: {4,}|\t)/.test(raw)) {
+            return false;
+        }
+        const trimmed = raw.trim();
+        if (!trimmed || !trimmed.includes('|')) {
+            return false;
+        }
+        const stripped = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+        if (!stripped.trim()) {
+            return false;
+        }
+        const cells = stripped.split('|');
+        return cells.length >= 1 && cells.every((cell) => /^\s*:?-{1,}:?\s*$/.test(cell));
+    }
+
+    function isPotentialTableRowLine(line) {
+        const raw = String(line ?? '');
+        if (/^(?: {4,}|\t)/.test(raw)) {
+            return false;
+        }
+        const trimmed = raw.trim();
+        if (!trimmed || !trimmed.includes('|')) {
+            return false;
+        }
+        // 排除标题、围栏、引用、无序/有序列表与分割线，避免表格操作误吞相邻块级语法
+        if (/^(?:#{1,6}[ \t]|`{3,}|~{3,}|>|[-*+][ \t]|\d+[.)][ \t])/.test(trimmed)) {
+            return false;
+        }
+        if (/^(?:---+|\*\*\*+|___+)[ \t]*$/.test(trimmed)) {
+            return false;
+        }
+        return true;
+    }
+
+    function computeTableLineSet(lines) {
+        const tableRows = new Set();
+        const sepRows = new Set();
+        let fence = '';
+        let inDisplayMath = false;
+        let inHtmlComment = false;
+        const plainMask = new Array(lines.length).fill(false);
+
+        for (let idx = 0; idx < lines.length; idx += 1) {
+            const line = lines[idx];
+            const trimmed = line.trim();
+            if (inHtmlComment) {
+                if (line.includes('-->')) inHtmlComment = false;
+                continue;
+            }
+            const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (fenceMatch) {
+                const marker = fenceMatch[1];
+                if (!fence) {
+                    fence = marker[0].repeat(marker.length);
+                    continue;
+                }
+                if (marker[0] === fence[0] && marker.length >= fence.length && !fenceMatch[2].trim()) {
+                    fence = '';
+                    continue;
+                }
+            }
+            if (fence) continue;
+            if (inDisplayMath) {
+                if (trimmed === '$$' || trimmed.endsWith('$$')) inDisplayMath = false;
+                continue;
+            }
+            if (trimmed === '$$' || (trimmed.startsWith('$$') && !trimmed.slice(2).includes('$$'))) {
+                inDisplayMath = true;
+                continue;
+            }
+            if (trimmed.startsWith('<!--') && !line.includes('-->')) {
+                inHtmlComment = true;
+                continue;
+            }
+            plainMask[idx] = true;
+        }
+
+        for (let idx = 1; idx < lines.length; idx += 1) {
+            if (!plainMask[idx] || !plainMask[idx - 1]) continue;
+            if (!isMarkdownTableSeparatorLine(lines[idx])) continue;
+            if (!isPotentialTableRowLine(lines[idx - 1]) || isMarkdownTableSeparatorLine(lines[idx - 1])) continue;
+            tableRows.add(idx - 1);
+            sepRows.add(idx);
+            let k = idx + 1;
+            while (k < lines.length && plainMask[k] && isPotentialTableRowLine(lines[k]) && !isMarkdownTableSeparatorLine(lines[k])) {
+                tableRows.add(k);
+                k += 1;
+            }
+            idx = k - 1;
+        }
+        return { tableRows, sepRows };
+    }
+
     function highlightMarkdownSource(source) {
         const lines = String(source ?? '').split('\n');
+        const { tableRows, sepRows } = computeTableLineSet(lines);
         let fence = '';
         let inDisplayMath = false;
         let inHtmlComment = false;
 
-        const highlighted = lines.map((line) => {
+        const highlighted = lines.map((line, lineIdx) => {
             if (inHtmlComment) {
                 const endIdx = line.indexOf('-->');
                 if (endIdx !== -1) {
@@ -1376,6 +1592,14 @@
             // 水平分割线
             if (/^ {0,3}(?:---+|\*\*\*+|___+)[ \t]*$/.test(line)) {
                 return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
+            }
+
+            // Markdown 表格分隔行与数据行
+            if (sepRows.has(lineIdx)) {
+                return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
+            }
+            if (tableRows.has(lineIdx)) {
+                return highlightInlineMarkdown(line, { isTableRow: true });
             }
 
             // 无序 / 有序列表标记
@@ -1492,18 +1716,27 @@
         if (enclosing) {
             // 清除颜色，或再次点击同一颜色即收回（可逆原则）
             if (!safeKey || safeKey === enclosing.colorKey) {
-                ta.setRangeText(enclosing.innerText, enclosing.start, enclosing.end, 'select');
-                ta.focus();
-                handleEditorChanged();
+                replaceTextareaRange(
+                    ta,
+                    enclosing.innerText,
+                    enclosing.start,
+                    enclosing.end,
+                    enclosing.start,
+                    enclosing.start + enclosing.innerText.length,
+                );
                 return;
             }
             const nextOpen = `<span class="tc-${safeKey}">`;
             const replacement = `${nextOpen}${enclosing.innerText}</span>`;
-            ta.setRangeText(replacement, enclosing.start, enclosing.end, 'preserve');
-            ta.setSelectionRange(enclosing.start + nextOpen.length, enclosing.start + nextOpen.length + enclosing.innerText.length);
             els.textColorBtn?.style.setProperty('--ed-active-color', `var(--tc-${safeKey})`);
-            ta.focus();
-            handleEditorChanged();
+            replaceTextareaRange(
+                ta,
+                replacement,
+                enclosing.start,
+                enclosing.end,
+                enclosing.start + nextOpen.length,
+                enclosing.start + nextOpen.length + enclosing.innerText.length,
+            );
             return;
         }
 
@@ -1512,11 +1745,9 @@
 
         if (!safeKey) {
             if (cleanSelected !== rawSelected) {
-                ta.setRangeText(cleanSelected, start, end, 'select');
-                ta.focus();
-                handleEditorChanged();
+                replaceTextareaRange(ta, cleanSelected, start, end, start, start + cleanSelected.length);
             } else {
-                ta.focus();
+                ta.focus({ preventScroll: true });
             }
             return;
         }
@@ -1525,22 +1756,964 @@
         const closeTag = '</span>';
         const inner = cleanSelected || '重点文字';
 
+        els.textColorBtn?.style.setProperty('--ed-active-color', `var(--tc-${safeKey})`);
         // 跨段落（含空行）时逐段包裹，避免 Markdown 解析器在第一段末尾截断行内 span
         if (/\n[ \t]*\n/.test(inner)) {
             const parts = inner.split(/(\n[ \t]*\n)/);
             const replacement = parts
                 .map((part, idx) => (idx % 2 === 0 && part.trim() ? `${openTag}${part}${closeTag}` : part))
                 .join('');
-            ta.setRangeText(replacement, start, end, 'select');
+            replaceTextareaRange(ta, replacement, start, end, start, start + replacement.length);
         } else {
             const replacement = `${openTag}${inner}${closeTag}`;
-            ta.setRangeText(replacement, start, end, 'preserve');
             // 选中内文方便连续换色试效果，不必重新拖选
-            ta.setSelectionRange(start + openTag.length, start + openTag.length + inner.length);
+            replaceTextareaRange(
+                ta,
+                replacement,
+                start,
+                end,
+                start + openTag.length,
+                start + openTag.length + inner.length,
+            );
         }
-        els.textColorBtn?.style.setProperty('--ed-active-color', `var(--tc-${safeKey})`);
-        ta.focus();
-        handleEditorChanged();
+    }
+
+    // ==================== Markdown 表格引擎 & macOS 备忘录风格可视化表格 ====================
+
+    function unescapeMarkdownTableCell(raw) {
+        const s = String(raw ?? '').trim();
+        let out = '';
+        let i = 0;
+        while (i < s.length) {
+            if (s[i] === '\\') {
+                let run = 0;
+                while (i + run < s.length && s[i + run] === '\\') {
+                    run += 1;
+                }
+                if (i + run < s.length && s[i + run] === '|' && run % 2 === 1) {
+                    // 仅剥离紧贴 | 的那一个转义反斜杠，保留前方成对反斜杠（如 a\\\|b -> a\\|b）
+                    out += '\\'.repeat(run - 1) + '|';
+                    i += run + 1;
+                    continue;
+                }
+                out += '\\'.repeat(run);
+                i += run;
+                continue;
+            }
+            out += s[i];
+            i += 1;
+        }
+        return out;
+    }
+
+    function splitMarkdownTableRow(line) {
+        const raw = String(line ?? '');
+        let start = 0;
+        let end = raw.length;
+        while (start < end && /\s/.test(raw[start])) start += 1;
+        while (end > start && /\s/.test(raw[end - 1])) end -= 1;
+        if (start < end && raw[start] === '|') start += 1;
+        if (end > start && raw[end - 1] === '|') {
+            let bs = 0;
+            let k = end - 2;
+            while (k >= start && raw[k] === '\\') {
+                bs += 1;
+                k -= 1;
+            }
+            if (bs % 2 === 0) end -= 1;
+        }
+
+        const cells = [];
+        const spans = [];
+        let segStart = start;
+        for (let i = start; i < end; i += 1) {
+            const ch = raw[i];
+            if (ch === '\\' && i + 1 < end) {
+                i += 1;
+                continue;
+            }
+            // 仅在同行存在闭合反引号时跳过行内代码，避免未配对反引号吞并后续列
+            if (ch === '`') {
+                let ticks = 1;
+                while (i + ticks < end && raw[i + ticks] === '`') ticks += 1;
+                const delim = '`'.repeat(ticks);
+                const closeIdx = raw.indexOf(delim, i + ticks);
+                if (closeIdx !== -1 && closeIdx + ticks <= end) {
+                    i = closeIdx + ticks - 1;
+                    continue;
+                }
+            }
+            if (ch === '|') {
+                const slice = raw.slice(segStart, i);
+                const leadWs = slice.match(/^\s*/)[0].length;
+                const trailWs = slice.match(/\s*$/)[0].length;
+                const trimmedStart = Math.min(i, segStart + leadWs);
+                const trimmedEnd = Math.max(trimmedStart, i - trailWs);
+                cells.push(unescapeMarkdownTableCell(slice));
+                spans.push({ rawStart: segStart, rawEnd: i, start: trimmedStart, end: trimmedEnd });
+                segStart = i + 1;
+            }
+        }
+        const tail = raw.slice(segStart, end);
+        const leadWs = tail.match(/^\s*/)[0].length;
+        const trailWs = tail.match(/\s*$/)[0].length;
+        const trimmedStart = Math.min(end, segStart + leadWs);
+        const trimmedEnd = Math.max(trimmedStart, end - trailWs);
+        cells.push(unescapeMarkdownTableCell(tail));
+        spans.push({ rawStart: segStart, rawEnd: end, start: trimmedStart, end: trimmedEnd });
+        return { cells, spans };
+    }
+
+    function parseSeparatorAlignments(line) {
+        const trimmed = String(line ?? '').trim().replace(/^\|/, '').replace(/\|$/, '');
+        return trimmed.split('|').map((seg) => {
+            const s = seg.trim();
+            const left = s.startsWith(':');
+            const right = s.endsWith(':');
+            if (left && right) return 'center';
+            if (right) return 'right';
+            return 'left';
+        });
+    }
+
+    function escapeMarkdownTableCell(value) {
+        const cleaned = String(value ?? '').replace(/\r?\n/g, ' ').trim();
+        let out = '';
+        let i = 0;
+        while (i < cleaned.length) {
+            if (cleaned[i] === '|') {
+                let bs = 0;
+                let k = i - 1;
+                while (k >= 0 && cleaned[k] === '\\') {
+                    bs += 1;
+                    k -= 1;
+                }
+                // 仅当前方反斜杠数为偶数时补充反斜杠，使 | 恒定处于转义态且完整保真 a\\|b -> a\\\|b
+                out += bs % 2 === 0 ? '\\|' : '|';
+            } else {
+                out += cleaned[i];
+            }
+            i += 1;
+        }
+        return out;
+    }
+
+    function serializeMarkdownTable(rawRows, rawAlignments = []) {
+        const safeRows = (Array.isArray(rawRows) && rawRows.length ? rawRows : [['列 1', '列 2'], ['', '']]);
+        const colCount = Math.max(
+            1,
+            rawAlignments.length,
+            ...safeRows.map((row) => (Array.isArray(row) ? row.length : 0)),
+        );
+        const alignments = Array.from({ length: colCount }, (_, c) => (
+            ['left', 'center', 'right'].includes(rawAlignments[c]) ? rawAlignments[c] : 'left'
+        ));
+        const normalizedRows = safeRows.map((row) => Array.from({ length: colCount }, (_, c) => (
+            escapeMarkdownTableCell(Array.isArray(row) ? row[c] : '')
+        )));
+
+        const sepCells = alignments.map((align) => {
+            if (align === 'center') return ':---:';
+            if (align === 'right') return '---:';
+            return '---';
+        });
+
+        const cellRanges = [];
+        const linesOut = [];
+        let offset = 0;
+
+        const appendRow = (cells, trackRange) => {
+            let line = '|';
+            const ranges = [];
+            for (let c = 0; c < colCount; c += 1) {
+                const content = cells[c];
+                line += ' ';
+                const cStart = offset + line.length;
+                line += content;
+                const cEnd = offset + line.length;
+                line += ' |';
+                if (trackRange) {
+                    ranges.push({ start: cStart, end: cEnd });
+                }
+            }
+            linesOut.push(line);
+            offset += line.length + 1;
+            if (trackRange) {
+                cellRanges.push(ranges);
+            }
+        };
+
+        appendRow(normalizedRows[0], true);
+        appendRow(sepCells, false);
+        for (let r = 1; r < normalizedRows.length; r += 1) {
+            appendRow(normalizedRows[r], true);
+        }
+
+        return {
+            text: linesOut.join('\n'),
+            cellRanges,
+            colCount,
+            alignments,
+        };
+    }
+
+    function parseMarkdownTableAtCursor(value, cursorPos) {
+        const src = String(value ?? '');
+        const rawLines = src.split('\n');
+        const lineMeta = [];
+        let cursorOffset = 0;
+        let cursorLineIdx = 0;
+        const safeCursor = Math.max(0, Math.min(cursorPos, src.length));
+
+        for (let i = 0; i < rawLines.length; i += 1) {
+            const start = cursorOffset;
+            const end = start + rawLines[i].length;
+            lineMeta.push({ text: rawLines[i], start, end });
+            if (safeCursor >= start && safeCursor <= end) {
+                cursorLineIdx = i;
+            }
+            cursorOffset = end + 1;
+        }
+
+        const { tableRows, sepRows } = computeTableLineSet(rawLines);
+        if (!tableRows.has(cursorLineIdx) && !sepRows.has(cursorLineIdx)) {
+            return null;
+        }
+
+        // 向下/向上定位所属表格的分隔行（tableStart + 1）
+        let sepLineIdx = sepRows.has(cursorLineIdx) ? cursorLineIdx : -1;
+        if (sepLineIdx === -1) {
+            if (sepRows.has(cursorLineIdx + 1)) {
+                sepLineIdx = cursorLineIdx + 1;
+            } else {
+                let scan = cursorLineIdx - 1;
+                while (scan >= 0 && (tableRows.has(scan) || sepRows.has(scan))) {
+                    if (sepRows.has(scan)) {
+                        sepLineIdx = scan;
+                        break;
+                    }
+                    scan -= 1;
+                }
+            }
+        }
+        if (sepLineIdx < 1) {
+            return null;
+        }
+
+        const tableStart = sepLineIdx - 1;
+        let tableEnd = sepLineIdx;
+        while (tableEnd + 1 < rawLines.length && tableRows.has(tableEnd + 1) && !sepRows.has(tableEnd + 1)) {
+            // 若下一行是新表头（紧跟新分隔行），在此截断
+            if (sepRows.has(tableEnd + 2)) {
+                break;
+            }
+            tableEnd += 1;
+        }
+
+        const headerParsed = splitMarkdownTableRow(rawLines[tableStart]);
+        const parsedAlignments = parseSeparatorAlignments(rawLines[sepLineIdx]);
+        const bodyParsed = [];
+        for (let idx = sepLineIdx + 1; idx <= tableEnd; idx += 1) {
+            bodyParsed.push(splitMarkdownTableRow(rawLines[idx]));
+        }
+
+        const colCount = Math.max(
+            1,
+            headerParsed.cells.length,
+            parsedAlignments.length,
+            ...bodyParsed.map((p) => p.cells.length),
+        );
+        const alignments = Array.from({ length: colCount }, (_, c) => parsedAlignments[c] || 'left');
+        const normalizeRow = (cells) => Array.from({ length: colCount }, (_, c) => cells[c] ?? '');
+        const rows = [
+            normalizeRow(headerParsed.cells),
+            ...bodyParsed.map((p) => normalizeRow(p.cells)),
+        ];
+
+        const rowLineIndices = [tableStart];
+        for (let idx = sepLineIdx + 1; idx <= tableEnd; idx += 1) {
+            rowLineIndices.push(idx);
+        }
+        const rowSpans = [headerParsed.spans, ...bodyParsed.map((p) => p.spans)];
+
+        const cursorRow = cursorLineIdx === tableStart
+            ? 0
+            : (cursorLineIdx === sepLineIdx ? -1 : cursorLineIdx - sepLineIdx);
+
+        const relColPos = safeCursor - lineMeta[cursorLineIdx].start;
+        const activeSpans = cursorLineIdx === sepLineIdx
+            ? splitMarkdownTableRow(rawLines[sepLineIdx]).spans
+            : rowSpans[cursorRow];
+        let cursorCol = 0;
+        if (activeSpans && activeSpans.length) {
+            for (let c = 0; c < activeSpans.length; c += 1) {
+                if (relColPos <= activeSpans[c].rawEnd) {
+                    cursorCol = c;
+                    break;
+                }
+                cursorCol = c;
+            }
+        }
+        cursorCol = Math.max(0, Math.min(colCount - 1, cursorCol));
+
+        return {
+            tableStart,
+            sepLineIdx,
+            tableEnd,
+            startOffset: lineMeta[tableStart].start,
+            endOffset: lineMeta[tableEnd].end,
+            colCount,
+            alignments,
+            rows,
+            cursorRow,
+            cursorCol,
+            lineMeta,
+            rowLineIndices,
+            rowSpans,
+        };
+    }
+
+    function syncTableContextBar() {
+        if (!els.tableContextBar) {
+            return;
+        }
+        const isPreviewOnly = els.shell?.dataset.view === 'preview';
+        const table = (state.activeSlug && !isPreviewOnly)
+            ? parseMarkdownTableAtCursor(els.textarea.value, els.textarea.selectionStart)
+            : null;
+
+        if (!table) {
+            els.tableContextBar.setAttribute('hidden', '');
+            return;
+        }
+
+        els.tableContextBar.removeAttribute('hidden');
+        const canAddAbove = table.cursorRow > 0;
+        const canDelRow = table.cursorRow > 0 && table.rows.length > 2;
+        const canDelCol = table.colCount > 1;
+        const alignLabels = { left: '对齐：左', center: '对齐：中', right: '对齐：右' };
+        const currentAlign = table.alignments[table.cursorCol] || 'left';
+
+        const btnAddAbove = els.tableContextBar.querySelector('[data-tbl-cmd="add-row-above"]');
+        const btnDelRow = els.tableContextBar.querySelector('[data-tbl-cmd="del-row"]');
+        const btnDelCol = els.tableContextBar.querySelector('[data-tbl-cmd="del-col"]');
+        const btnAlign = els.tableContextBar.querySelector('[data-tbl-cmd="cycle-align"]');
+        if (btnAddAbove) btnAddAbove.disabled = !canAddAbove;
+        if (btnDelRow) btnDelRow.disabled = !canDelRow;
+        if (btnDelCol) btnDelCol.disabled = !canDelCol;
+        if (btnAlign) btnAlign.textContent = alignLabels[currentAlign] || '对齐';
+    }
+
+    function commitMarkdownTableUpdate(table, nextRows, nextAlignments, focusRow, focusCol) {
+        const serialized = serializeMarkdownTable(nextRows, nextAlignments);
+        const safeRow = Math.max(0, Math.min(focusRow, serialized.cellRanges.length - 1));
+        const safeCol = Math.max(0, Math.min(focusCol, serialized.colCount - 1));
+        const range = serialized.cellRanges[safeRow]?.[safeCol];
+        const selStart = range ? table.startOffset + range.start : table.startOffset + serialized.text.length;
+        const selEnd = range ? table.startOffset + range.end : selStart;
+        replaceTextareaRange(els.textarea, serialized.text, table.startOffset, table.endOffset, selStart, selEnd);
+    }
+
+    function applyTableContextCommand(cmd) {
+        if (!state.activeSlug) {
+            return;
+        }
+        const table = parseMarkdownTableAtCursor(els.textarea.value, els.textarea.selectionStart);
+        if (!table) {
+            return;
+        }
+        if (cmd === 'open-visual') {
+            openTableEditorModal();
+            return;
+        }
+
+        const rows = table.rows.map((r) => r.slice());
+        const alignments = table.alignments.slice();
+        const r = table.cursorRow;
+        const c = table.cursorCol;
+
+        switch (cmd) {
+            case 'add-row-above': {
+                if (r <= 0) return;
+                rows.splice(r, 0, Array(table.colCount).fill(''));
+                commitMarkdownTableUpdate(table, rows, alignments, r, c);
+                break;
+            }
+            case 'add-row-below': {
+                const insertAt = r <= 0 ? 1 : r + 1;
+                rows.splice(insertAt, 0, Array(table.colCount).fill(''));
+                commitMarkdownTableUpdate(table, rows, alignments, insertAt, c);
+                break;
+            }
+            case 'add-col-left': {
+                rows.forEach((row, rowIdx) => row.splice(c, 0, rowIdx === 0 ? `列 ${c + 1}` : ''));
+                alignments.splice(c, 0, 'left');
+                commitMarkdownTableUpdate(table, rows, alignments, Math.max(0, r), c);
+                break;
+            }
+            case 'add-col-right': {
+                const insertCol = c + 1;
+                rows.forEach((row, rowIdx) => row.splice(insertCol, 0, rowIdx === 0 ? `列 ${insertCol + 1}` : ''));
+                alignments.splice(insertCol, 0, 'left');
+                commitMarkdownTableUpdate(table, rows, alignments, Math.max(0, r), insertCol);
+                break;
+            }
+            case 'cycle-align': {
+                const order = ['left', 'center', 'right'];
+                const nextAlign = order[(order.indexOf(alignments[c] || 'left') + 1) % order.length];
+                alignments[c] = nextAlign;
+                commitMarkdownTableUpdate(table, rows, alignments, Math.max(0, r), c);
+                break;
+            }
+            case 'del-row': {
+                if (r <= 0 || rows.length <= 2) return;
+                rows.splice(r, 1);
+                commitMarkdownTableUpdate(table, rows, alignments, Math.min(r, rows.length - 1), c);
+                break;
+            }
+            case 'del-col': {
+                if (table.colCount <= 1) return;
+                rows.forEach((row) => row.splice(c, 1));
+                alignments.splice(c, 1);
+                commitMarkdownTableUpdate(table, rows, alignments, Math.max(0, r), Math.min(c, alignments.length - 1));
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    function handleTextareaTableTab(event) {
+        const ta = els.textarea;
+        const table = parseMarkdownTableAtCursor(ta.value, ta.selectionStart);
+        if (!table) {
+            return false;
+        }
+        // 仅当选区落在同一表格内时接管 Tab 跳格
+        if (ta.selectionEnd > table.endOffset) {
+            return false;
+        }
+
+        event.preventDefault();
+        const selectCellInPlace = (targetRow, targetCol) => {
+            const lineIdx = table.rowLineIndices[targetRow];
+            const spans = table.rowSpans[targetRow];
+            const span = spans?.[targetCol];
+            if (span && lineIdx !== undefined) {
+                const lineStart = table.lineMeta[lineIdx].start;
+                ta.setSelectionRange(lineStart + span.start, lineStart + span.end);
+                updateCursorStat();
+                return true;
+            }
+            return false;
+        };
+
+        if (table.cursorRow === -1) {
+            if (event.shiftKey) {
+                selectCellInPlace(0, table.colCount - 1);
+            } else if (table.rows.length > 1) {
+                selectCellInPlace(1, 0);
+            } else {
+                const nextRows = [...table.rows.map((row) => row.slice()), Array(table.colCount).fill('')];
+                commitMarkdownTableUpdate(table, nextRows, table.alignments, 1, 0);
+            }
+            return true;
+        }
+
+        let targetRow = table.cursorRow;
+        let targetCol = table.cursorCol + (event.shiftKey ? -1 : 1);
+
+        if (targetCol < 0) {
+            if (targetRow > 0) {
+                targetRow -= 1;
+                targetCol = table.colCount - 1;
+            } else {
+                targetRow = 0;
+                targetCol = 0;
+            }
+            selectCellInPlace(targetRow, targetCol);
+            return true;
+        }
+
+        if (targetCol >= table.colCount) {
+            targetRow += 1;
+            targetCol = 0;
+            if (targetRow >= table.rows.length) {
+                // 末格按 Tab 自动追加新行，与 macOS 备忘录表格体验一致，且支持 ⌘Z 撤回
+                const nextRows = [...table.rows.map((row) => row.slice()), Array(table.colCount).fill('')];
+                commitMarkdownTableUpdate(table, nextRows, table.alignments, nextRows.length - 1, 0);
+                return true;
+            }
+        }
+
+        if (!selectCellInPlace(targetRow, targetCol)) {
+            commitMarkdownTableUpdate(table, table.rows, table.alignments, targetRow, targetCol);
+        }
+        return true;
+    }
+
+    // macOS 备忘录风格可视化表格编辑器状态
+    const tableEditorState = {
+        mode: 'insert',
+        startOffset: 0,
+        endOffset: 0,
+        originalSource: '',
+        revisionAtOpen: 0,
+        rows: [['列 1', '列 2'], ['', '']],
+        alignments: ['left', 'left'],
+        popover: null, // { type: 'col' | 'row', index: number, anchorBtn: HTMLElement }
+    };
+    let releaseTableModalTrap = () => {};
+
+    function clearNotesTableHighlights() {
+        els.notesTableHost?.querySelectorAll('td.ed-nt-cell.is-highlighted').forEach((cell) => {
+            cell.classList.remove('is-highlighted');
+        });
+        els.notesTableHost?.querySelectorAll('.ed-nt-handle[aria-expanded="true"]').forEach((btn) => {
+            btn.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    function closeTableHandlePopover({ restoreFocus = false } = {}) {
+        const anchor = tableEditorState.popover?.anchorBtn || null;
+        tableEditorState.popover = null;
+        clearNotesTableHighlights();
+        if (els.tableHandlePopover) {
+            els.tableHandlePopover.setAttribute('hidden', '');
+            els.tableHandlePopover.innerHTML = '';
+        }
+        if (restoreFocus && anchor && document.contains(anchor)) {
+            anchor.focus();
+        }
+    }
+
+    function focusNotesTableCell(r, c, { selectAll = false } = {}) {
+        const safeR = Math.max(0, Math.min(r, tableEditorState.rows.length - 1));
+        const safeC = Math.max(0, Math.min(c, tableEditorState.alignments.length - 1));
+        const input = els.notesTableHost?.querySelector(`.ed-nt-input[data-row="${safeR}"][data-col="${safeC}"]`);
+        if (input) {
+            input.focus();
+            if (selectAll) {
+                input.select();
+            }
+        }
+    }
+
+    function openTableHandlePopover(type, index, anchorBtn) {
+        if (!els.tableHandlePopover) {
+            return;
+        }
+        const alreadyOpen = tableEditorState.popover
+            && tableEditorState.popover.type === type
+            && tableEditorState.popover.index === index;
+        closeTableHandlePopover();
+        if (alreadyOpen) {
+            return;
+        }
+
+        tableEditorState.popover = { type, index, anchorBtn };
+        anchorBtn.setAttribute('aria-expanded', 'true');
+
+        // 高亮整行或整列，还原 macOS 备忘录选中反馈
+        const selector = type === 'col'
+            ? `td.ed-nt-cell[data-col="${index}"]`
+            : `td.ed-nt-cell[data-row="${index}"]`;
+        els.notesTableHost?.querySelectorAll(selector).forEach((cell) => {
+            cell.classList.add('is-highlighted');
+        });
+
+        const pop = els.tableHandlePopover;
+        pop.innerHTML = '';
+
+        const addMenuBtn = (label, onClick, { danger = false, disabled = false } = {}) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `ed-nt-popover-item${danger ? ' is-danger' : ''}`;
+            btn.setAttribute('role', 'menuitem');
+            btn.textContent = label;
+            btn.disabled = disabled;
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                closeTableHandlePopover();
+                onClick();
+            });
+            pop.appendChild(btn);
+        };
+
+        const addSep = () => {
+            const sep = document.createElement('div');
+            sep.className = 'ed-account-sep';
+            sep.setAttribute('aria-hidden', 'true');
+            pop.appendChild(sep);
+        };
+
+        if (type === 'col') {
+            const currentAlign = tableEditorState.alignments[index] || 'left';
+            const alignRow = document.createElement('div');
+            alignRow.className = 'ed-nt-align-row';
+            [
+                ['left', '左对齐'],
+                ['center', '居中'],
+                ['right', '右对齐'],
+            ].forEach(([key, label]) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `ed-nt-align-btn${currentAlign === key ? ' is-active' : ''}`;
+                btn.textContent = label;
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    tableEditorState.alignments[index] = key;
+                    closeTableHandlePopover();
+                    renderNotesTable();
+                    focusNotesTableCell(0, index);
+                });
+                alignRow.appendChild(btn);
+            });
+            pop.appendChild(alignRow);
+            addSep();
+            addMenuBtn('在左侧插入列', () => {
+                tableEditorState.rows.forEach((row, rIdx) => row.splice(index, 0, rIdx === 0 ? `列 ${index + 1}` : ''));
+                tableEditorState.alignments.splice(index, 0, 'left');
+                renderNotesTable();
+                focusNotesTableCell(0, index, { selectAll: true });
+            });
+            addMenuBtn('在右侧插入列', () => {
+                const nextIdx = index + 1;
+                tableEditorState.rows.forEach((row, rIdx) => row.splice(nextIdx, 0, rIdx === 0 ? `列 ${nextIdx + 1}` : ''));
+                tableEditorState.alignments.splice(nextIdx, 0, 'left');
+                renderNotesTable();
+                focusNotesTableCell(0, nextIdx, { selectAll: true });
+            });
+            addSep();
+            addMenuBtn('删除此列', () => {
+                if (tableEditorState.alignments.length <= 1) return;
+                tableEditorState.rows.forEach((row) => row.splice(index, 1));
+                tableEditorState.alignments.splice(index, 1);
+                renderNotesTable();
+                focusNotesTableCell(0, Math.min(index, tableEditorState.alignments.length - 1));
+            }, { danger: true, disabled: tableEditorState.alignments.length <= 1 });
+        } else {
+            addMenuBtn('在上方插入行', () => {
+                if (index <= 0) return;
+                tableEditorState.rows.splice(index, 0, Array(tableEditorState.alignments.length).fill(''));
+                renderNotesTable();
+                focusNotesTableCell(index, 0);
+            }, { disabled: index <= 0 });
+            addMenuBtn('在下方插入行', () => {
+                const nextIdx = index + 1;
+                tableEditorState.rows.splice(nextIdx, 0, Array(tableEditorState.alignments.length).fill(''));
+                renderNotesTable();
+                focusNotesTableCell(nextIdx, 0);
+            });
+            addSep();
+            addMenuBtn('删除此行', () => {
+                if (index <= 0 || tableEditorState.rows.length <= 2) return;
+                tableEditorState.rows.splice(index, 1);
+                renderNotesTable();
+                focusNotesTableCell(Math.min(index, tableEditorState.rows.length - 1), 0);
+            }, { danger: true, disabled: index <= 0 || tableEditorState.rows.length <= 2 });
+        }
+
+        pop.removeAttribute('hidden');
+        const rect = anchorBtn.getBoundingClientRect();
+        const popRect = pop.getBoundingClientRect();
+        const modalEl = els.tableEditorModal?.querySelector('.ed-modal');
+        const modalRect = modalEl ? modalEl.getBoundingClientRect() : { left: 0, top: 0 };
+        const pad = 8;
+        let viewLeft = type === 'col' ? rect.left + (rect.width - popRect.width) / 2 : rect.right + 6;
+        let viewTop = type === 'col' ? rect.bottom + 6 : rect.top - 4;
+        viewLeft = Math.max(pad, Math.min(viewLeft, window.innerWidth - popRect.width - pad));
+        viewTop = Math.max(pad, Math.min(viewTop, window.innerHeight - popRect.height - pad));
+        pop.style.left = `${(viewLeft - modalRect.left).toFixed(1)}px`;
+        pop.style.top = `${(viewTop - modalRect.top).toFixed(1)}px`;
+        pop.querySelector('button:not([disabled])')?.focus();
+    }
+
+    function renderNotesTable() {
+        const host = els.notesTableHost;
+        if (!host) {
+            return;
+        }
+        closeTableHandlePopover();
+        const colCount = tableEditorState.alignments.length;
+        const rowCount = tableEditorState.rows.length;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'ed-notes-grid-wrap';
+
+        const table = document.createElement('table');
+        table.className = 'ed-notes-table';
+
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        const corner = document.createElement('th');
+        corner.className = 'ed-nt-corner';
+        headRow.appendChild(corner);
+
+        for (let c = 0; c < colCount; c += 1) {
+            const th = document.createElement('th');
+            th.className = 'ed-nt-col-handle-cell';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'ed-nt-handle is-col';
+            btn.setAttribute('aria-haspopup', 'menu');
+            btn.setAttribute('aria-expanded', 'false');
+            btn.setAttribute('aria-label', `第 ${c + 1} 列操作`);
+            btn.title = '列操作（对齐、插入、删除）';
+            btn.textContent = '···';
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openTableHandlePopover('col', c, btn);
+            });
+            th.appendChild(btn);
+            headRow.appendChild(th);
+        }
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        for (let r = 0; r < rowCount; r += 1) {
+            const tr = document.createElement('tr');
+            if (r === 0) {
+                tr.className = 'is-header-row';
+            }
+            const handleTd = document.createElement('td');
+            handleTd.className = 'ed-nt-row-handle-cell';
+            const rowBtn = document.createElement('button');
+            rowBtn.type = 'button';
+            rowBtn.className = 'ed-nt-handle is-row';
+            rowBtn.setAttribute('aria-haspopup', 'menu');
+            rowBtn.setAttribute('aria-expanded', 'false');
+            rowBtn.setAttribute('aria-label', r === 0 ? '表头行操作' : `第 ${r} 行操作`);
+            rowBtn.title = '行操作（插入、删除）';
+            rowBtn.textContent = '⋮';
+            rowBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openTableHandlePopover('row', r, rowBtn);
+            });
+            handleTd.appendChild(rowBtn);
+            tr.appendChild(handleTd);
+
+            for (let c = 0; c < colCount; c += 1) {
+                const td = document.createElement('td');
+                td.className = 'ed-nt-cell';
+                td.dataset.row = String(r);
+                td.dataset.col = String(c);
+
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'ed-nt-input';
+                input.dataset.row = String(r);
+                input.dataset.col = String(c);
+                input.value = tableEditorState.rows[r][c] ?? '';
+                input.placeholder = r === 0 ? `列 ${c + 1}` : '';
+                input.style.textAlign = tableEditorState.alignments[c] || 'left';
+                input.setAttribute('aria-label', r === 0 ? `表头第 ${c + 1} 列` : `第 ${r} 行第 ${c + 1} 列`);
+
+                input.addEventListener('input', () => {
+                    tableEditorState.rows[r][c] = input.value;
+                });
+                input.addEventListener('keydown', (e) => {
+                    if (e.isComposing || e.keyCode === 229) {
+                        return;
+                    }
+                    if (e.key === 'Tab') {
+                        if (e.shiftKey) {
+                            if (c > 0) {
+                                e.preventDefault();
+                                focusNotesTableCell(r, c - 1, { selectAll: true });
+                            } else if (r > 0) {
+                                e.preventDefault();
+                                focusNotesTableCell(r - 1, colCount - 1, { selectAll: true });
+                            }
+                            // 在首格 (0,0) 按 Shift+Tab 放行，让键盘焦点自然退回表头句柄或关闭按钮
+                        } else if (c + 1 < colCount) {
+                            e.preventDefault();
+                            focusNotesTableCell(r, c + 1, { selectAll: true });
+                        } else if (r + 1 < rowCount) {
+                            e.preventDefault();
+                            focusNotesTableCell(r + 1, 0, { selectAll: true });
+                        } else {
+                            // 末行有内容时按 Tab 顺手追加新行；末行本身为空时放行 Tab 退出到弹窗操作按钮，避免键盘陷阱
+                            const lastRowHasContent = tableEditorState.rows[r].some((cell) => String(cell || '').trim().length > 0);
+                            if (lastRowHasContent) {
+                                e.preventDefault();
+                                tableEditorState.rows.push(Array(colCount).fill(''));
+                                renderNotesTable();
+                                focusNotesTableCell(rowCount, 0);
+                            }
+                        }
+                    } else if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (e.metaKey || e.ctrlKey) {
+                            applyNotesTableModal();
+                            return;
+                        }
+                        if (r + 1 < rowCount) {
+                            focusNotesTableCell(r + 1, c);
+                        } else {
+                            tableEditorState.rows.push(Array(colCount).fill(''));
+                            renderNotesTable();
+                            focusNotesTableCell(rowCount, c);
+                        }
+                    } else if (e.key === 'ArrowDown' && r + 1 < rowCount) {
+                        e.preventDefault();
+                        focusNotesTableCell(r + 1, c);
+                    } else if (e.key === 'ArrowUp' && r > 0) {
+                        e.preventDefault();
+                        focusNotesTableCell(r - 1, c);
+                    }
+                });
+
+                td.appendChild(input);
+                tr.appendChild(td);
+            }
+            tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+
+        const addColBtn = document.createElement('button');
+        addColBtn.type = 'button';
+        addColBtn.className = 'ed-nt-add-col';
+        addColBtn.setAttribute('aria-label', '右侧添加一列');
+        addColBtn.title = '添加一列';
+        addColBtn.textContent = '+';
+        addColBtn.addEventListener('click', () => {
+            const newColIdx = tableEditorState.alignments.length;
+            tableEditorState.rows.forEach((row, rIdx) => row.push(rIdx === 0 ? `列 ${newColIdx + 1}` : ''));
+            tableEditorState.alignments.push('left');
+            renderNotesTable();
+            focusNotesTableCell(0, newColIdx, { selectAll: true });
+        });
+        wrap.appendChild(addColBtn);
+
+        const addRowBtn = document.createElement('button');
+        addRowBtn.type = 'button';
+        addRowBtn.className = 'ed-nt-add-row';
+        addRowBtn.setAttribute('aria-label', '底部添加一行');
+        addRowBtn.title = '添加一行';
+        addRowBtn.textContent = '+ 添加行';
+        addRowBtn.addEventListener('click', () => {
+            const newRowIdx = tableEditorState.rows.length;
+            tableEditorState.rows.push(Array(tableEditorState.alignments.length).fill(''));
+            renderNotesTable();
+            focusNotesTableCell(newRowIdx, 0);
+        });
+        wrap.appendChild(addRowBtn);
+
+        host.innerHTML = '';
+        host.appendChild(wrap);
+    }
+
+    function closeTableEditorModal({ restoreFocus = true } = {}) {
+        closeTableHandlePopover();
+        releaseTableModalTrap({ restoreFocus });
+        releaseTableModalTrap = () => {};
+    }
+
+    function openTableEditorModal() {
+        if (!state.activeSlug || !els.tableEditorModal) {
+            return;
+        }
+        const ta = els.textarea;
+        const existing = parseMarkdownTableAtCursor(ta.value, ta.selectionStart);
+        tableEditorState.revisionAtOpen = state.editRevision;
+        if (existing) {
+            tableEditorState.mode = 'edit';
+            tableEditorState.startOffset = existing.startOffset;
+            tableEditorState.endOffset = existing.endOffset;
+            tableEditorState.originalSource = ta.value.slice(existing.startOffset, existing.endOffset);
+            tableEditorState.rows = existing.rows.map((row) => row.slice());
+            tableEditorState.alignments = existing.alignments.slice();
+            if (els.tableEditorTitle) els.tableEditorTitle.textContent = '编辑表格';
+            if (els.tableEditorApply) els.tableEditorApply.textContent = '更新表格';
+        } else {
+            tableEditorState.mode = 'insert';
+            tableEditorState.startOffset = ta.selectionStart;
+            tableEditorState.endOffset = ta.selectionEnd;
+            tableEditorState.originalSource = '';
+            tableEditorState.rows = [['列 1', '列 2'], ['', '']];
+            tableEditorState.alignments = ['left', 'left'];
+            if (els.tableEditorTitle) els.tableEditorTitle.textContent = '插入表格';
+            if (els.tableEditorApply) els.tableEditorApply.textContent = '插入表格';
+        }
+
+        renderNotesTable();
+        const firstInput = els.notesTableHost?.querySelector('.ed-nt-input[data-row="0"][data-col="0"]');
+        releaseTableModalTrap = openModalWithFocusTrap(
+            els.tableEditorModal,
+            firstInput,
+            () => closeTableEditorModal({ restoreFocus: true }),
+        );
+        if (firstInput && tableEditorState.mode === 'insert') {
+            firstInput.select();
+        }
+    }
+
+    function applyNotesTableModal() {
+        if (!state.activeSlug) {
+            closeTableEditorModal();
+            return;
+        }
+        const ta = els.textarea;
+        const serialized = serializeMarkdownTable(tableEditorState.rows, tableEditorState.alignments);
+        const mode = tableEditorState.mode;
+        let startOffset = tableEditorState.startOffset;
+        let endOffset = tableEditorState.endOffset;
+
+        if (mode === 'edit') {
+            // 若弹窗打开期间有异步图片上传插入导致正文偏移，自动重定位原表格源码，绝不误覆盖正文
+            if (ta.value.slice(startOffset, endOffset) !== tableEditorState.originalSource) {
+                const needle = tableEditorState.originalSource;
+                let bestIdx = -1;
+                let bestDist = Infinity;
+                if (needle) {
+                    let from = 0;
+                    while (true) {
+                        const found = ta.value.indexOf(needle, from);
+                        if (found === -1) break;
+                        const dist = Math.abs(found - startOffset);
+                        if (dist < bestDist) {
+                            bestDist = dist;
+                            bestIdx = found;
+                        }
+                        from = found + 1;
+                    }
+                }
+                if (bestIdx === -1) {
+                    showToast('原表格在正文中的位置已变化，请重新打开表格编辑', { type: 'error' });
+                    return;
+                }
+                startOffset = bestIdx;
+                endOffset = bestIdx + needle.length;
+            }
+        } else if (state.editRevision !== tableEditorState.revisionAtOpen) {
+            // 插入模式下若期间发生异步正文变动，退回当前光标位置安全插入，避免覆盖新内容
+            startOffset = ta.selectionStart;
+            endOffset = ta.selectionEnd;
+        }
+
+        // 先关闭弹窗但不还原按钮焦点，紧接着由 replaceTextareaRange 聚焦正文并压入原生撤销栈
+        closeTableEditorModal({ restoreFocus: false });
+
+        if (mode === 'edit') {
+            const firstRange = serialized.cellRanges[0]?.[0];
+            const selStart = firstRange ? startOffset + firstRange.start : startOffset + serialized.text.length;
+            const selEnd = firstRange ? startOffset + firstRange.end : selStart;
+            replaceTextareaRange(ta, serialized.text, startOffset, endOffset, selStart, selEnd);
+        } else {
+            const before = ta.value.slice(0, startOffset);
+            const after = ta.value.slice(endOffset);
+            const needLead = before.length === 0 ? '' : (before.endsWith('\n\n') ? '' : (before.endsWith('\n') ? '\n' : '\n\n'));
+            const needTrail = after.length === 0 ? '\n' : (after.startsWith('\n\n') ? '' : (after.startsWith('\n') ? '\n' : '\n\n'));
+            const insertion = `${needLead}${serialized.text}${needTrail}`;
+            const firstRange = serialized.cellRanges[0]?.[0];
+            const baseOffset = startOffset + needLead.length;
+            const selStart = firstRange ? baseOffset + firstRange.start : startOffset + insertion.length;
+            const selEnd = firstRange ? baseOffset + firstRange.end : selStart;
+            replaceTextareaRange(ta, insertion, startOffset, endOffset, selStart, selEnd);
+        }
     }
 
     function updateCursorStat() {
@@ -1549,6 +2722,7 @@
         const line = lines.length;
         const col = lines[lines.length - 1].length + 1;
         els.statCursor.textContent = `行 ${line}, 列 ${col}`;
+        syncTableContextBar();
     }
 
     function handleEditorChanged() {
@@ -1880,6 +3054,7 @@
                 els.textColorMenu?.setAttribute('hidden', '');
                 els.textColorBtn?.setAttribute('aria-expanded', 'false');
             }
+            syncTableContextBar();
             // 单栏模式下不存在双栏同步，自动隐藏同步滚动开关
             if (syncToggleLabel) {
                 if (safeMode === 'split') {
@@ -1935,12 +3110,20 @@
             input.addEventListener('change', handleEditorChanged);
         });
 
-        els.textarea.addEventListener('input', handleEditorChanged);
+        els.textarea.addEventListener('input', () => {
+            if (!isProgrammaticTextareaEdit) {
+                handleEditorChanged();
+            }
+        });
         els.textarea.addEventListener('click', updateCursorStat);
         els.textarea.addEventListener('keyup', updateCursorStat);
+        els.textarea.addEventListener('select', updateCursorStat);
 
-        // Tab / Shift+Tab 缩进，Escape 退出文本区焦点（避免键盘陷阱），⌘B 加粗
+        // Tab / Shift+Tab（表格内跳格+自动加行，正文内缩进且支持 ⌘Z 撤回），Escape 退出焦点，⌘B/⌘I 格式
         els.textarea.addEventListener('keydown', (event) => {
+            if (event.isComposing || event.keyCode === 229) {
+                return;
+            }
             if (event.key === 'Escape') {
                 event.preventDefault();
                 els.textarea.blur();
@@ -1951,13 +3134,15 @@
                 return;
             }
             if (event.key === 'Tab') {
+                if (handleTextareaTableTab(event)) {
+                    return;
+                }
                 event.preventDefault();
                 const ta = els.textarea;
                 const start = ta.selectionStart;
                 const end = ta.selectionEnd;
                 if (!event.shiftKey && start === end) {
-                    ta.setRangeText('    ', start, end, 'end');
-                    handleEditorChanged();
+                    replaceTextareaRange(ta, '    ', start, end, start + 4, start + 4);
                     return;
                 }
                 const lineStart = ta.value.lastIndexOf('\n', start - 1) + 1;
@@ -1965,8 +3150,7 @@
                 const updated = event.shiftKey
                     ? block.replace(/^ {1,4}/gm, '')
                     : block.replace(/^/gm, '    ');
-                ta.setRangeText(updated, lineStart, end, 'select');
-                handleEditorChanged();
+                replaceTextareaRange(ta, updated, lineStart, end, lineStart, lineStart + updated.length);
             } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
                 event.preventDefault();
                 applyFormatAction('bold');
@@ -2018,7 +3202,45 @@
         });
 
         document.querySelectorAll('[data-fmt]').forEach((btn) => {
+            btn.addEventListener('mousedown', (event) => {
+                event.preventDefault();
+            });
             btn.addEventListener('click', () => applyFormatAction(btn.dataset.fmt));
+        });
+
+        els.tableToolBtn?.addEventListener('mousedown', (event) => {
+            event.preventDefault();
+        });
+        els.tableToolBtn?.addEventListener('click', () => {
+            closeTextColorMenu();
+            openTableEditorModal();
+        });
+
+        els.tableContextBar?.querySelectorAll('[data-tbl-cmd]').forEach((btn) => {
+            btn.addEventListener('mousedown', (event) => {
+                event.preventDefault();
+            });
+            btn.addEventListener('click', () => {
+                applyTableContextCommand(btn.dataset.tblCmd);
+            });
+        });
+
+        els.tableEditorModal?.querySelectorAll('[data-close-table-modal]').forEach((btn) => {
+            btn.addEventListener('click', () => closeTableEditorModal({ restoreFocus: true }));
+        });
+        els.tableEditorApply?.addEventListener('click', applyNotesTableModal);
+        els.notesTableHost?.addEventListener('scroll', () => closeTableHandlePopover(), { passive: true });
+        els.tableHandlePopover?.addEventListener('keydown', (event) => {
+            const items = Array.from(els.tableHandlePopover.querySelectorAll('button:not([disabled])'));
+            if (!items.length) return;
+            const idx = items.indexOf(document.activeElement);
+            if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+                event.preventDefault();
+                items[(idx + 1 + items.length) % items.length]?.focus();
+            } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+                event.preventDefault();
+                items[(idx - 1 + items.length) % items.length]?.focus();
+            }
         });
 
         els.uploadImageBtn.addEventListener('click', () => els.imageFileInput.click());
@@ -2164,6 +3386,14 @@
             if (els.textColorMenu && !els.textColorMenu.contains(event.target) && event.target !== els.textColorBtn) {
                 closeTextColorMenu();
             }
+            if (
+                els.tableHandlePopover
+                && !els.tableHandlePopover.hasAttribute('hidden')
+                && !els.tableHandlePopover.contains(event.target)
+                && !event.target?.closest?.('.ed-nt-handle')
+            ) {
+                closeTableHandlePopover();
+            }
         });
 
         // 全局快捷键（模态弹窗打开时屏蔽，Escape 优先收起下拉菜单）
@@ -2296,6 +3526,9 @@
     }
 
     function resetEditorWorkspace() {
+        if (state.activeModal === els.tableEditorModal) {
+            closeTableEditorModal({ restoreFocus: false });
+        }
         state.drafts = [];
         state.activeSlug = null;
         state.activeDraft = null;
