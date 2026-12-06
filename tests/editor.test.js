@@ -563,3 +563,235 @@ test('publish-remote-slug extracts valid publish commits and compiles non-draft 
     assert.equal(res.id, '11499');
     assert.deepEqual(calls[0], ['drafts/updated-post.md', '--slug', 'updated-post', '--mode', 'update', '--id', '11499']);
 });
+
+test('local editor server supports unpublishing published posts with rollback and deleting drafts safely', async (t) => {
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'blogs-editor-unpub-'));
+    t.after(() => fs.rm(tempRoot, { recursive: true, force: true }));
+
+    await fs.mkdir(path.join(tempRoot, 'editor'), { recursive: true });
+    await fs.mkdir(path.join(tempRoot, 'drafts', 'images'), { recursive: true });
+    await fs.mkdir(path.join(tempRoot, 'posts'), { recursive: true });
+    await fs.writeFile(path.join(tempRoot, 'editor', 'index.html'), '<meta name="editor-token" content="__EDITOR_TOKEN__">', 'utf8');
+    await fs.writeFile(path.join(tempRoot, 'posts', 'manifest.json'), JSON.stringify({
+        posts: [{ id: '11501', slug: 'live-post', title: 'Live Post' }],
+    }), 'utf8');
+    await fs.writeFile(path.join(tempRoot, 'posts', 'live-post.html'), '<html></html>', 'utf8');
+    await fs.writeFile(
+        path.join(tempRoot, 'drafts', 'live-post.md'),
+        '---\ntitle: Live Post\ncreatedAt: "2026-10-01"\ncategories:\n  - 人工智能\ntags:\n  - 测试\n---\n\n正文内容\n',
+        'utf8',
+    );
+    await fs.writeFile(
+        path.join(tempRoot, 'drafts', 'only-draft.md'),
+        '---\ntitle: Only Draft\ndraft: true\n---\n\n草稿内容\n',
+        'utf8',
+    );
+
+    const runnerCalls = [];
+    let shouldFailRunner = true;
+    const token = 'test-token-unpub';
+    const server = createEditorServer({
+        rootDir: tempRoot,
+        editorToken: token,
+        publishRunner: async (args) => {
+            runnerCalls.push(args);
+            if (shouldFailRunner) {
+                throw new Error('simulated delete failure');
+            }
+            return { stdout: 'deleted' };
+        },
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const headers = {
+        'Content-Type': 'application/json',
+        'Origin': baseUrl,
+        'X-Editor-Token': token,
+    };
+
+    // 1. Unpublishing an unpublished draft is rejected with 400
+    const badUnpub = await fetch(`${baseUrl}/api/unpublish`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ slug: 'only-draft' }),
+    });
+    assert.equal(badUnpub.status, 400);
+
+    // 2. Unpublish runner failure rolls back drafts/live-post.md (does not stay draft: true)
+    const statBefore = await fs.stat(path.join(tempRoot, 'drafts', 'live-post.md'));
+    const failUnpub = await fetch(`${baseUrl}/api/unpublish`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ slug: 'live-post', expectedMtimeMs: statBefore.mtimeMs }),
+    });
+    assert.equal(failUnpub.status, 500);
+    const afterFailRaw = await fs.readFile(path.join(tempRoot, 'drafts', 'live-post.md'), 'utf8');
+    assert.doesNotMatch(afterFailRaw, /draft:\s*true/);
+
+    // 3. Unpublish succeeds: marks draft: true and runs delete CLI with slug + id
+    shouldFailRunner = false;
+    const statBefore2 = await fs.stat(path.join(tempRoot, 'drafts', 'live-post.md'));
+    const okUnpub = await fetch(`${baseUrl}/api/unpublish`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ slug: 'live-post', expectedMtimeMs: statBefore2.mtimeMs }),
+    });
+    assert.equal(okUnpub.status, 200);
+    const okUnpubJson = await okUnpub.json();
+    assert.equal(okUnpubJson.ok, true);
+    assert.equal(okUnpubJson.isDraft, true);
+    assert.equal(okUnpubJson.published, false);
+    assert.deepEqual(runnerCalls[runnerCalls.length - 1], ['--mode', 'delete', '--slug', 'live-post', '--id', '11501']);
+    const afterOkRaw = await fs.readFile(path.join(tempRoot, 'drafts', 'live-post.md'), 'utf8');
+    assert.match(afterOkRaw, /draft:\s*true/);
+
+    // 4. Stale mtimeMs blocks DELETE /api/draft with 409
+    const staleDel = await fetch(`${baseUrl}/api/draft`, {
+        method: 'DELETE',
+        headers,
+        body: JSON.stringify({ slug: 'live-post', expectedMtimeMs: 12345 }),
+    });
+    assert.equal(staleDel.status, 409);
+
+    // 5. Delete draft with alsoUnpublish=true invokes delete CLI then removes markdown file
+    const delRes = await fetch(`${baseUrl}/api/draft`, {
+        method: 'DELETE',
+        headers,
+        body: JSON.stringify({ slug: 'live-post', expectedMtimeMs: okUnpubJson.mtimeMs, alsoUnpublish: true }),
+    });
+    assert.equal(delRes.status, 200);
+    const delJson = await delRes.json();
+    assert.equal(delJson.ok, true);
+    assert.equal(delJson.unpublished, true);
+    await assert.rejects(() => fs.access(path.join(tempRoot, 'drafts', 'live-post.md')));
+});
+
+test('remote GitHub adapter and publish-remote-slug handle unpublish and draft deletion actions', async (t) => {
+    const { createGitHubRemoteAdapter, encodeUtf8Base64, decodeUtf8Base64 } = require('../editor/github-adapter');
+    const {
+        extractRemoteEditorActionFromCommit,
+        executeRemoteEditorAction,
+    } = require('../scripts/publish-remote-slug');
+
+    assert.deepEqual(extractRemoteEditorActionFromCommit('publish(edit): demo-post'), { action: 'publish', slug: 'demo-post' });
+    assert.deepEqual(extractRemoteEditorActionFromCommit('unpublish(edit): demo-post'), { action: 'unpublish', slug: 'demo-post' });
+    assert.deepEqual(extractRemoteEditorActionFromCommit('delete-post(edit): demo-post'), { action: 'delete-post', slug: 'demo-post' });
+    assert.equal(extractRemoteEditorActionFromCommit('delete-draft(edit): demo-post'), null);
+    assert.equal(extractRemoteEditorActionFromCommit('unpublish(edit): ../bad'), null);
+
+    const repoFiles = new Map([
+        ['drafts/demo-post.md', {
+            sha: 'sha-demo-1',
+            content: encodeUtf8Base64('---\ntitle: Demo\ncreatedAt: "2026-10-01"\ncategories:\n  - 人工智能\ntags: []\n---\n\nBody\n'),
+        }],
+        ['drafts/only-draft.md', {
+            sha: 'sha-only-1',
+            content: encodeUtf8Base64('---\ntitle: Only\ndraft: true\n---\n\nDraft\n'),
+        }],
+        ['posts/manifest.json', {
+            sha: 'sha-manifest-1',
+            content: encodeUtf8Base64(JSON.stringify({ posts: [{ id: '11502', slug: 'demo-post', title: 'Demo' }] })),
+        }],
+    ]);
+    const commits = [];
+    const adapter = createGitHubRemoteAdapter({
+        owner: 'yqhuang2912',
+        repo: 'blogs',
+        branch: 'master',
+        adminUsername: 'yqhuang2912',
+        fetchImpl: async (url, init = {}) => {
+            const makeRes = (status, data) => ({
+                ok: status >= 200 && status < 300,
+                status,
+                json: async () => data,
+                text: async () => JSON.stringify(data),
+            });
+            const method = (init.method || 'GET').toUpperCase();
+            const parsed = new URL(url);
+            if (parsed.pathname === '/user') {
+                return makeRes(200, { login: 'yqhuang2912' });
+            }
+            if (parsed.pathname === '/repos/yqhuang2912/blogs') {
+                return makeRes(200, { permissions: { push: true } });
+            }
+            const prefix = '/repos/yqhuang2912/blogs/contents/';
+            if (parsed.pathname.startsWith(prefix)) {
+                const relPath = decodeURIComponent(parsed.pathname.slice(prefix.length));
+                if (method === 'GET') {
+                    const entry = repoFiles.get(relPath);
+                    if (!entry) return makeRes(404, { message: 'Not Found' });
+                    return makeRes(200, { sha: entry.sha, content: entry.content, encoding: 'base64' });
+                }
+                if (method === 'PUT') {
+                    const body = JSON.parse(init.body);
+                    const nextSha = `sha-put-${commits.length + 1}`;
+                    repoFiles.set(relPath, { sha: nextSha, content: body.content });
+                    commits.push({ method, path: relPath, message: body.message });
+                    return makeRes(200, { content: { sha: nextSha } });
+                }
+                if (method === 'DELETE') {
+                    const body = JSON.parse(init.body);
+                    repoFiles.delete(relPath);
+                    commits.push({ method, path: relPath, message: body.message, sha: body.sha });
+                    return makeRes(200, { commit: { sha: 'del-sha' } });
+                }
+            }
+            return makeRes(404, { message: 'Not Found' });
+        },
+    });
+    await adapter.login({ username: 'yqhuang2912', password: 'token-value' });
+
+    const loaded = await adapter.request('/api/draft?slug=demo-post');
+    const unpubRes = await adapter.request('/api/unpublish', {
+        method: 'POST',
+        body: JSON.stringify({ slug: 'demo-post', draft: loaded, expectedMtimeMs: loaded.mtimeMs }),
+    });
+    assert.equal(unpubRes.ok, true);
+    assert.equal(unpubRes.remoteTriggered, true);
+    assert.equal(commits[0].message, 'unpublish(edit): demo-post');
+    assert.match(decodeUtf8Base64(repoFiles.get('drafts/demo-post.md').content), /draft: true/);
+
+    // Delete published draft with alsoUnpublish=true emits delete-post(edit)
+    const delPost = await adapter.request('/api/draft', {
+        method: 'DELETE',
+        body: JSON.stringify({ slug: 'demo-post', expectedMtimeMs: unpubRes.mtimeMs, alsoUnpublish: true }),
+    });
+    assert.equal(delPost.ok, true);
+    assert.equal(delPost.unpublished, true);
+    assert.equal(commits[1].method, 'DELETE');
+    assert.equal(commits[1].message, 'delete-post(edit): demo-post');
+    assert.equal(repoFiles.has('drafts/demo-post.md'), false);
+
+    // Delete draft-only emits delete-draft(edit)
+    const loadedDraft = await adapter.request('/api/draft?slug=only-draft');
+    const delDraft = await adapter.request('/api/draft', {
+        method: 'DELETE',
+        body: JSON.stringify({ slug: 'only-draft', expectedMtimeMs: loadedDraft.mtimeMs, alsoUnpublish: false }),
+    });
+    assert.equal(delDraft.ok, true);
+    assert.equal(delDraft.unpublished, false);
+    assert.equal(commits[2].message, 'delete-draft(edit): only-draft');
+
+    // CI runner executes delete mode for unpublish / delete-post and skips when absent
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'blogs-remote-unpub-'));
+    t.after(() => fs.rm(tempDir, { recursive: true, force: true }));
+    await fs.mkdir(path.join(tempDir, 'posts'), { recursive: true });
+    await fs.writeFile(path.join(tempDir, 'posts', 'manifest.json'), JSON.stringify({
+        posts: [{ slug: 'demo-post', id: '11502' }],
+    }), 'utf8');
+    const calls = [];
+    const execRes = await executeRemoteEditorAction('unpublish', 'demo-post', {
+        rootDir: tempDir,
+        runner: async (args) => calls.push(args),
+    });
+    assert.equal(execRes.skipped, false);
+    assert.deepEqual(calls[0], ['--mode', 'delete', '--slug', 'demo-post', '--id', '11502']);
+
+    const skipRes = await executeRemoteEditorAction('delete-post', 'already-gone', {
+        rootDir: tempDir,
+        runner: async (args) => calls.push(args),
+    });
+    assert.equal(skipRes.skipped, true);
+});

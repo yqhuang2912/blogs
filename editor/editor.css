@@ -2111,7 +2111,47 @@ body.editor-app.is-remote-locked .ed-shell {
     color: #c93b3b;
 }
 
+.ed-account-item.is-caution:hover {
+    background: rgba(217, 119, 6, 0.11);
+    color: #b45309;
+}
+
+.ed-doc-menu {
+    min-width: 192px;
+}
+
+.ed-confirm-option {
+    margin-top: 12px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--ink-body);
+    cursor: pointer;
+    user-select: none;
+}
+
+.ed-confirm-option[hidden] {
+    display: none;
+}
+
+.ed-confirm-option input[type="checkbox"] {
+    margin-top: 2px;
+    accent-color: #c93b3b;
+    cursor: pointer;
+}
+
 @media screen and (prefers-color-scheme: dark) {
+    .ed-account-item.is-caution:hover {
+        background: rgba(245, 158, 11, 0.16);
+        color: #fbbf24;
+    }
+
     .ed-account-item.is-danger:hover {
         background: rgba(255, 123, 114, 0.14);
         color: #ff7b72;

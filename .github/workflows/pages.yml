@@ -32,19 +32,25 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Compile remotely published draft
+      - name: Sync remote editor action (publish / unpublish / delete)
         if: github.event_name == 'push'
         run: |
           MSG="$(git log -1 --pretty=%s)"
-          SLUG="$(node -e 'const { extractPublishedSlugFromCommit } = require("./scripts/publish-remote-slug"); console.log(extractPublishedSlugFromCommit(process.argv[1]) || "");' "$MSG")"
-          if [ -n "$SLUG" ]; then
-            echo "Compiling remotely published draft: $SLUG"
-            node scripts/publish-remote-slug.js "$SLUG"
+          PARSED="$(node -e 'const { extractRemoteEditorActionFromCommit } = require("./scripts/publish-remote-slug"); const res = extractRemoteEditorActionFromCommit(process.argv[1]); if (res) console.log(`${res.action} ${res.slug}`);' "$MSG")"
+          if [ -n "$PARSED" ]; then
+            ACTION="${PARSED%% *}"
+            SLUG="${PARSED#* }"
+            echo "Running remote editor action: action=$ACTION slug=$SLUG"
+            node scripts/publish-remote-slug.js --action "$ACTION" "$SLUG"
             if [ -n "$(git status --porcelain posts assets)" ]; then
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git add posts assets
-              git commit -m "build(edit): compile $SLUG [skip ci]"
+              git add -A posts assets
+              if [ "$ACTION" = "publish" ]; then
+                git commit -m "build(edit): compile $SLUG [skip ci]"
+              else
+                git commit -m "build(edit): remove $SLUG [skip ci]"
+              fi
               git push origin HEAD:master
             fi
           fi

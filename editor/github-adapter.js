@@ -619,6 +619,14 @@
             });
         }
 
+        async function deleteRepoFile(repoPath, { message, sha }) {
+            const encodedPath = repoPath.split('/').map(encodeURIComponent).join('/');
+            return ghRequest(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`, {
+                method: 'DELETE',
+                body: { message, sha, branch },
+            });
+        }
+
         async function readManifestPosts() {
             try {
                 const file = await readRepoFile('posts/manifest.json');
@@ -918,6 +926,126 @@
             }
         }
 
+        async function handleUnpublishDraft(payload) {
+            const slug = normalizeSlug(payload.slug || '');
+            if (
+                typeof payload.expectedMtimeMs === 'number'
+                && revBySlug.has(slug)
+                && revBySlug.get(slug) !== payload.expectedMtimeMs
+            ) {
+                const err = new Error('该草稿已被其他窗口修改，请重新加载后再撤回');
+                err.status = 409;
+                throw err;
+            }
+
+            const manifestPosts = await readManifestPosts();
+            const existingPost = manifestPosts.find((post) => String(post.slug) === slug) || null;
+            if (!existingPost) {
+                const err = new Error('该文章尚未发布，无需撤回');
+                err.status = 400;
+                throw err;
+            }
+
+            let currentSha = shaBySlug.get(slug);
+            let fallbackDoc = null;
+            if (!currentSha || !payload.draft || typeof payload.draft !== 'object') {
+                const existing = await readRepoFile(`drafts/${slug}.md`);
+                currentSha = existing.sha;
+                fallbackDoc = splitMarkdownDocument(decodeUtf8Base64(existing.content || ''));
+            }
+
+            const baseDoc = payload.draft && typeof payload.draft === 'object' ? payload.draft : fallbackDoc;
+            const content = serializeDraftMarkdown({
+                title: baseDoc.title,
+                createdAt: baseDoc.createdAt,
+                categories: baseDoc.categories,
+                tags: baseDoc.tags,
+                isDraft: true,
+                extraFrontmatter: baseDoc.extraFrontmatter,
+                body: baseDoc.body,
+            });
+
+            try {
+                const res = await writeRepoFile(`drafts/${slug}.md`, {
+                    contentBase64: encodeUtf8Base64(content),
+                    message: `unpublish(edit): ${slug}`,
+                    sha: currentSha,
+                });
+                const newSha = res?.content?.sha || currentSha;
+                shaBySlug.set(slug, newSha);
+                const rev = nextRevision(slug);
+                return {
+                    ok: true,
+                    slug,
+                    isDraft: true,
+                    published: false,
+                    remoteTriggered: true,
+                    actionsUrl: `https://github.com/${owner}/${repo}/actions`,
+                    mtimeMs: rev,
+                    sha: newSha,
+                };
+            } catch (error) {
+                if (error.status === 409) {
+                    const err = new Error('远端仓库中的草稿已被更新，请刷新重新加载后再撤回');
+                    err.status = 409;
+                    throw err;
+                }
+                throw error;
+            }
+        }
+
+        async function handleDeleteDraft(payload, parsedUrl) {
+            const slug = normalizeSlug(payload.slug || parsedUrl.searchParams.get('slug') || '');
+            if (
+                typeof payload.expectedMtimeMs === 'number'
+                && revBySlug.has(slug)
+                && revBySlug.get(slug) !== payload.expectedMtimeMs
+            ) {
+                const err = new Error('该草稿已被其他窗口修改，请重新加载后再删除');
+                err.status = 409;
+                throw err;
+            }
+
+            let currentSha = shaBySlug.get(slug);
+            if (!currentSha) {
+                const existing = await readRepoFile(`drafts/${slug}.md`);
+                currentSha = existing.sha;
+            }
+
+            let shouldUnpublish = false;
+            if (payload.alsoUnpublish === true) {
+                const manifestPosts = await readManifestPosts();
+                shouldUnpublish = manifestPosts.some((post) => String(post.slug) === slug);
+            }
+
+            const message = shouldUnpublish
+                ? `delete-post(edit): ${slug}`
+                : `delete-draft(edit): ${slug}`;
+
+            try {
+                await deleteRepoFile(`drafts/${slug}.md`, {
+                    message,
+                    sha: currentSha,
+                });
+                shaBySlug.delete(slug);
+                revBySlug.delete(slug);
+                return {
+                    ok: true,
+                    slug,
+                    unpublished: shouldUnpublish,
+                    remoteTriggered: shouldUnpublish,
+                    actionsUrl: `https://github.com/${owner}/${repo}/actions`,
+                };
+            } catch (error) {
+                if (error.status === 409) {
+                    const err = new Error('远端仓库中的草稿已被更新，请刷新重新加载后再删除');
+                    err.status = 409;
+                    throw err;
+                }
+                throw error;
+            }
+        }
+
         async function request(rawUrl, options = {}) {
             const method = String(options.method || 'GET').toUpperCase();
             const parsedUrl = new URL(rawUrl, 'http://editor.local');
@@ -946,11 +1074,17 @@
             if (pathname === '/api/draft' && method === 'PUT') {
                 return handleSaveDraft(body);
             }
+            if (pathname === '/api/draft' && method === 'DELETE') {
+                return handleDeleteDraft(body, parsedUrl);
+            }
             if (pathname === '/api/upload-image' && method === 'POST') {
                 return handleUploadImage(body);
             }
             if (pathname === '/api/publish' && method === 'POST') {
                 return handlePublishDraft(body);
+            }
+            if (pathname === '/api/unpublish' && method === 'POST') {
+                return handleUnpublishDraft(body);
             }
 
             const err = new Error(`远程编辑模式不支持的接口：${method} ${pathname}`);

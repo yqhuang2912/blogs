@@ -38,6 +38,8 @@
         dirty: false,
         saving: false,
         publishing: false,
+        mutating: false,
+        pendingUnpublishedSlugs: new Set(),
         previewSeq: 0,
         previewTimer: null,
         prismPromise: null,
@@ -69,6 +71,12 @@
         loginSubmitBtn: document.getElementById('login-submit-btn'),
         saveBtn: document.getElementById('save-btn'),
         publishBtn: document.getElementById('publish-btn'),
+        docActionsWrap: document.getElementById('doc-actions-wrap'),
+        docActionsBtn: document.getElementById('doc-actions-btn'),
+        docActionsMenu: document.getElementById('doc-actions-menu'),
+        docActionsSep: document.getElementById('doc-actions-sep'),
+        unpublishBtn: document.getElementById('unpublish-btn'),
+        deleteDraftBtn: document.getElementById('delete-draft-btn'),
         newDraftBtn: document.getElementById('new-draft-btn'),
         filterInput: document.getElementById('draft-filter-input'),
         draftList: document.getElementById('draft-list'),
@@ -129,6 +137,9 @@
         confirmModal: document.getElementById('confirm-modal'),
         confirmTitle: document.getElementById('confirm-modal-title'),
         confirmMessage: document.getElementById('confirm-modal-message'),
+        confirmOption: document.getElementById('confirm-modal-option'),
+        confirmCheckbox: document.getElementById('confirm-modal-checkbox'),
+        confirmCheckboxLabel: document.getElementById('confirm-modal-checkbox-label'),
         confirmOkBtn: document.getElementById('confirm-modal-ok'),
         toastStack: document.getElementById('toast-stack'),
     };
@@ -300,37 +311,78 @@
         };
     }
 
-    function askConfirm(title, message, okLabel = '确认', { destructive = false } = {}) {
+    function askConfirmWithOption(
+        title,
+        message,
+        okLabel = '确认',
+        {
+            destructive = false,
+            checkboxLabel = '',
+            checkboxChecked = false,
+            checkedOkLabel = '',
+        } = {},
+    ) {
         return new Promise((resolve) => {
             els.confirmTitle.textContent = title;
             els.confirmMessage.textContent = message;
-            els.confirmOkBtn.textContent = okLabel;
+            const hasCheckbox = Boolean(checkboxLabel && els.confirmOption && els.confirmCheckbox && els.confirmCheckboxLabel);
+            if (hasCheckbox) {
+                els.confirmCheckboxLabel.textContent = checkboxLabel;
+                els.confirmCheckbox.checked = Boolean(checkboxChecked);
+                els.confirmOption.removeAttribute('hidden');
+            } else if (els.confirmOption) {
+                els.confirmOption.setAttribute('hidden', '');
+                if (els.confirmCheckbox) {
+                    els.confirmCheckbox.checked = false;
+                }
+            }
+            const syncOkLabel = () => {
+                els.confirmOkBtn.textContent = (hasCheckbox && checkedOkLabel && els.confirmCheckbox.checked)
+                    ? checkedOkLabel
+                    : okLabel;
+            };
+            syncOkLabel();
             els.confirmOkBtn.classList.toggle('is-danger', Boolean(destructive));
             const cancelBtns = els.confirmModal.querySelectorAll('[data-confirm-cancel]');
             const safeCancelBtn = els.confirmModal.querySelector('.ed-modal-foot [data-confirm-cancel]') || cancelBtns[0];
 
             let settled = false;
             let releaseTrap = () => {};
-            const finish = (result) => {
+            const finish = (confirmed) => {
                 if (settled) {
                     return;
                 }
                 settled = true;
+                const checked = hasCheckbox ? Boolean(els.confirmCheckbox.checked) : false;
                 els.confirmOkBtn.classList.remove('is-danger');
+                if (els.confirmOption) {
+                    els.confirmOption.setAttribute('hidden', '');
+                }
                 els.confirmOkBtn.removeEventListener('click', onOk);
+                if (els.confirmCheckbox) {
+                    els.confirmCheckbox.removeEventListener('change', syncOkLabel);
+                }
                 cancelBtns.forEach((btn) => btn.removeEventListener('click', onCancel));
                 releaseTrap();
-                resolve(result);
+                resolve({ confirmed, checked });
             };
             const onOk = () => finish(true);
             const onCancel = () => finish(false);
 
             els.confirmOkBtn.addEventListener('click', onOk);
+            if (hasCheckbox) {
+                els.confirmCheckbox.addEventListener('change', syncOkLabel);
+            }
             cancelBtns.forEach((btn) => btn.addEventListener('click', onCancel));
             // 破坏性操作默认聚焦安全取消按钮，避免回车/空格误删未保存改动
             const initialFocus = destructive ? safeCancelBtn : els.confirmOkBtn;
             releaseTrap = openModalWithFocusTrap(els.confirmModal, initialFocus, onCancel);
         });
+    }
+
+    async function askConfirm(title, message, okLabel = '确认', { destructive = false } = {}) {
+        const res = await askConfirmWithOption(title, message, okLabel, { destructive });
+        return res.confirmed;
     }
 
     function parseCommaList(value) {
@@ -501,10 +553,23 @@
     }
 
     function syncActionButtons() {
-        const busy = state.saving || state.publishing;
+        const busy = state.saving || state.publishing || state.mutating;
         const hasDoc = Boolean(state.activeSlug);
+        const isPublished = Boolean(hasDoc && state.activeDraft?.published && !state.pendingUnpublishedSlugs.has(state.activeSlug));
         els.saveBtn.disabled = !hasDoc || busy || !state.dirty;
         els.publishBtn.disabled = !hasDoc || busy;
+        if (els.docActionsBtn) {
+            els.docActionsBtn.disabled = !hasDoc || busy;
+        }
+        if (els.unpublishBtn) {
+            if (isPublished) {
+                els.unpublishBtn.removeAttribute('hidden');
+                els.docActionsSep?.removeAttribute('hidden');
+            } else {
+                els.unpublishBtn.setAttribute('hidden', '');
+                els.docActionsSep?.setAttribute('hidden', '');
+            }
+        }
         document.querySelectorAll('[data-fmt], #upload-image-btn, #text-color-btn, #table-tool-btn').forEach((btn) => {
             btn.disabled = !hasDoc || busy;
         });
@@ -613,7 +678,12 @@
 
     async function loadDraftList() {
         const data = await apiFetch('/api/drafts');
-        state.drafts = Array.isArray(data.drafts) ? data.drafts : [];
+        state.drafts = (Array.isArray(data.drafts) ? data.drafts : []).map((item) => {
+            if (state.pendingUnpublishedSlugs.has(item.slug)) {
+                return { ...item, published: false, isDraft: true };
+            }
+            return item;
+        });
         if (Array.isArray(data.publishedSlugs)) {
             publishedSlugCache.clear();
             data.publishedSlugs.forEach((slug) => {
@@ -935,8 +1005,10 @@
             els.filePill.textContent = `${doc.slug}.md`;
             els.filePill.title = `drafts/${doc.slug}.md`;
             els.filePill.removeAttribute('hidden');
-            els.publishBtn.textContent = doc.published ? '更新文章' : '发布文章';
-            if (doc.published && doc.postLink) {
+            const isPublished = Boolean(doc.published && !state.pendingUnpublishedSlugs.has(doc.slug));
+            doc.published = isPublished;
+            els.publishBtn.textContent = isPublished ? '更新文章' : '发布文章';
+            if (isPublished && doc.postLink) {
                 els.openPublishedLink.href = doc.postLink;
                 els.openPublishedLink.removeAttribute('hidden');
             } else {
@@ -1052,9 +1124,17 @@
             }
 
             state.publishing = false;
+            state.pendingUnpublishedSlugs.delete(snapshot.slug);
             if (state.activeSlug === snapshot.slug) {
                 if (typeof result.mtimeMs === 'number') {
                     state.lastMtimeMs = result.mtimeMs;
+                }
+                if (state.activeDraft) {
+                    state.activeDraft.published = true;
+                    state.activeDraft.isDraft = false;
+                    if (result.link) {
+                        state.activeDraft.postLink = result.link;
+                    }
                 }
                 els.metaIsDraft.checked = false;
                 setDirty(state.editRevision !== snapshot.revision);
@@ -1084,6 +1164,165 @@
             els.publishBtn.textContent = originalText;
             syncActionButtons();
             showToast(`发布失败：${error.message}`, { type: 'error', duration: 5000 });
+        }
+    }
+
+    function resetEmptyWorkspace() {
+        state.activeSlug = null;
+        state.activeDraft = null;
+        state.lastMtimeMs = null;
+        state.categoriesEdited = false;
+        state.tagsEdited = false;
+        state.editRevision += 1;
+        els.metaTitle.value = '';
+        els.metaDate.value = '';
+        metaCategoryDropdown?.setValues([]);
+        els.metaTags.value = '';
+        els.metaIsDraft.checked = true;
+        els.textarea.value = '';
+        syncSyntaxBackdrop();
+        els.filePill.setAttribute('hidden', '');
+        els.openPublishedLink.setAttribute('hidden', '');
+        els.publishBtn.textContent = '发布文章';
+        els.previewTitle.textContent = '未选择文章';
+        els.previewMeta.innerHTML = '';
+        els.previewContent.innerHTML = '<p class="ed-preview-placeholder">点击左侧草稿开始写作，或新建一篇草稿。</p>';
+        els.previewDay.textContent = '--';
+        els.previewMonth.textContent = '---';
+        if (els.previewYear) els.previewYear.textContent = '----';
+        setDirty(false);
+        const url = new URL(window.location.href);
+        url.searchParams.delete('slug');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+    }
+
+    async function unpublishCurrentDraft() {
+        if (!state.activeSlug || !state.activeDraft?.published || state.saving || state.publishing || state.mutating) {
+            return;
+        }
+        const slug = state.activeSlug;
+        const message = IS_REMOTE
+            ? `将把 drafts/${slug}.md 标为草稿并提交撤回，GitHub Actions 会在约 20 秒内移除线上文章并重新部署。草稿内容会完整保留。`
+            : `将移除已发布的 posts/${slug}.html 并从首页与索引下架，同时保留 drafts/${slug}.md（转为草稿）以便继续修改。`;
+        const confirmed = await askConfirm('撤回已发布文章？', message, '撤回发布', { destructive: true });
+        if (!confirmed || state.activeSlug !== slug) {
+            return;
+        }
+
+        const snapshot = {
+            slug,
+            revision: state.editRevision,
+            expectedMtimeMs: state.lastMtimeMs,
+            draft: collectCurrentDraftPayload(),
+        };
+        state.mutating = true;
+        syncActionButtons();
+        try {
+            const result = await apiFetch('/api/unpublish', {
+                method: 'POST',
+                body: JSON.stringify({
+                    slug: snapshot.slug,
+                    expectedMtimeMs: snapshot.expectedMtimeMs,
+                    draft: snapshot.draft,
+                }),
+            });
+            state.mutating = false;
+            if (IS_REMOTE) {
+                state.pendingUnpublishedSlugs.add(snapshot.slug);
+            }
+            if (state.activeSlug === snapshot.slug) {
+                if (typeof result.mtimeMs === 'number') {
+                    state.lastMtimeMs = result.mtimeMs;
+                }
+                if (state.activeDraft) {
+                    state.activeDraft.published = false;
+                    state.activeDraft.isDraft = true;
+                }
+                els.metaIsDraft.checked = true;
+                els.publishBtn.textContent = '发布文章';
+                els.openPublishedLink.setAttribute('hidden', '');
+                setDirty(state.editRevision !== snapshot.revision);
+            } else {
+                syncActionButtons();
+            }
+            await loadDraftList();
+            if (result.remoteTriggered) {
+                showToast(
+                    '已提交撤回，等待 GitHub Actions 下架线上文章',
+                    { type: 'success', linkHref: result.actionsUrl, linkText: '查看部署进度 ↗', duration: 7000 },
+                );
+            } else {
+                showToast(`已撤回发布，drafts/${slug}.md 已转为草稿`, { type: 'success', duration: 4000 });
+            }
+        } catch (error) {
+            state.mutating = false;
+            syncActionButtons();
+            showToast(`撤回失败：${error.message}`, { type: 'error', duration: 5000 });
+        }
+    }
+
+    async function deleteCurrentDraft() {
+        if (!state.activeSlug || state.saving || state.publishing || state.mutating) {
+            return;
+        }
+        const slug = state.activeSlug;
+        const isPublished = Boolean(state.activeDraft?.published && !state.pendingUnpublishedSlugs.has(slug));
+        const { confirmed, checked: alsoUnpublish } = isPublished
+            ? await askConfirmWithOption(
+                '删除草稿？',
+                `将永久删除 drafts/${slug}.md（此操作不可恢复）。这篇文章当前已发布在线上。`,
+                '仅删除草稿',
+                {
+                    destructive: true,
+                    checkboxLabel: `同时撤回并删除线上已发布文章（posts/${slug}.html）`,
+                    checkboxChecked: false,
+                    checkedOkLabel: '彻底删除草稿与文章',
+                },
+            )
+            : await askConfirmWithOption(
+                '删除草稿？',
+                `将永久删除草稿 drafts/${slug}.md，此操作不可恢复。`,
+                '删除草稿',
+                { destructive: true },
+            );
+
+        if (!confirmed || state.activeSlug !== slug) {
+            return;
+        }
+
+        const expectedMtimeMs = state.lastMtimeMs;
+        state.mutating = true;
+        syncActionButtons();
+        try {
+            const result = await apiFetch('/api/draft', {
+                method: 'DELETE',
+                body: JSON.stringify({
+                    slug,
+                    expectedMtimeMs,
+                    alsoUnpublish: Boolean(isPublished && alsoUnpublish),
+                }),
+            });
+            state.mutating = false;
+            state.pendingUnpublishedSlugs.delete(slug);
+            resetEmptyWorkspace();
+            await loadDraftList();
+            if (state.drafts.length > 0) {
+                await openDraft(state.drafts[0].slug, { force: true });
+            }
+            if (result.remoteTriggered) {
+                showToast(
+                    '已删除草稿并提交下架线上文章，等待部署',
+                    { type: 'success', linkHref: result.actionsUrl, linkText: '查看部署进度 ↗', duration: 7000 },
+                );
+            } else if (result.unpublished) {
+                showToast(`已彻底删除草稿与已发布文章（${slug}）`, { type: 'success', duration: 4000 });
+            } else {
+                showToast(`已删除草稿 drafts/${slug}.md`, { type: 'success', duration: 3500 });
+            }
+        } catch (error) {
+            state.mutating = false;
+            syncActionButtons();
+            showToast(`删除失败：${error.message}`, { type: 'error', duration: 5000 });
         }
     }
 
@@ -4491,6 +4730,17 @@
             });
         });
 
+        const closeDocActionsMenu = ({ restoreFocus = false } = {}) => {
+            if (!els.docActionsMenu || els.docActionsMenu.hasAttribute('hidden')) {
+                return;
+            }
+            els.docActionsMenu.setAttribute('hidden', '');
+            els.docActionsBtn?.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) {
+                els.docActionsBtn?.focus();
+            }
+        };
+
         const closeAccountMenu = ({ restoreFocus = false } = {}) => {
             if (!els.accountMenu || els.accountMenu.hasAttribute('hidden')) {
                 return;
@@ -4502,6 +4752,29 @@
             }
         };
 
+        els.docActionsBtn?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (!els.docActionsMenu || els.docActionsBtn.disabled) return;
+            const isOpen = !els.docActionsMenu.hasAttribute('hidden');
+            if (isOpen) {
+                closeDocActionsMenu();
+            } else {
+                closeAccountMenu();
+                els.docActionsMenu.removeAttribute('hidden');
+                els.docActionsBtn.setAttribute('aria-expanded', 'true');
+            }
+        });
+
+        els.unpublishBtn?.addEventListener('click', () => {
+            closeDocActionsMenu();
+            unpublishCurrentDraft();
+        });
+
+        els.deleteDraftBtn?.addEventListener('click', () => {
+            closeDocActionsMenu();
+            deleteCurrentDraft();
+        });
+
         els.accountMenuBtn?.addEventListener('click', (event) => {
             event.stopPropagation();
             if (!els.accountMenu) return;
@@ -4509,12 +4782,16 @@
             if (isOpen) {
                 closeAccountMenu();
             } else {
+                closeDocActionsMenu();
                 els.accountMenu.removeAttribute('hidden');
                 els.accountMenuBtn.setAttribute('aria-expanded', 'true');
             }
         });
 
         document.addEventListener('click', (event) => {
+            if (els.docActionsWrap && !els.docActionsWrap.contains(event.target)) {
+                closeDocActionsMenu();
+            }
             if (els.accountMenuWrap && !els.accountMenuWrap.contains(event.target)) {
                 closeAccountMenu();
             }
@@ -4537,6 +4814,11 @@
                 if (els.textColorMenu && !els.textColorMenu.hasAttribute('hidden')) {
                     event.preventDefault();
                     closeTextColorMenu({ restoreFocus: true });
+                    return;
+                }
+                if (els.docActionsMenu && !els.docActionsMenu.hasAttribute('hidden')) {
+                    event.preventDefault();
+                    closeDocActionsMenu({ restoreFocus: true });
                     return;
                 }
                 if (els.accountMenu && !els.accountMenu.hasAttribute('hidden')) {
@@ -4799,6 +5081,7 @@
                 }
             }
             REMOTE_ADAPTER.logout();
+            state.pendingUnpublishedSlugs.clear();
             resetEditorWorkspace();
             showRemoteLoginGate();
         });

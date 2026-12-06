@@ -61,6 +61,33 @@
             </a>
             <button type="button" class="ed-secondary-btn" id="save-btn" disabled>保存</button>
             <button type="button" class="ed-primary-btn" id="publish-btn" disabled>发布文章</button>
+            <div class="ed-account-wrap" id="doc-actions-wrap">
+                <button type="button" class="ed-icon-btn ed-account-trigger" id="doc-actions-btn" aria-haspopup="menu" aria-expanded="false" aria-label="更多文档操作" title="撤回或删除" disabled>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                        <circle cx="5" cy="12" r="1.75"></circle>
+                        <circle cx="12" cy="12" r="1.75"></circle>
+                        <circle cx="19" cy="12" r="1.75"></circle>
+                    </svg>
+                </button>
+                <div class="ed-account-menu ed-doc-menu" id="doc-actions-menu" role="menu" hidden>
+                    <button type="button" class="ed-account-item is-caution" id="unpublish-btn" role="menuitem" hidden>
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 14 4 9l5-5"></path>
+                            <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+                        </svg>
+                        <span>撤回发布（转为草稿）</span>
+                    </button>
+                    <div class="ed-account-sep" id="doc-actions-sep" aria-hidden="true" hidden></div>
+                    <button type="button" class="ed-account-item is-danger" id="delete-draft-btn" role="menuitem">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path>
+                            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                        <span>删除草稿…</span>
+                    </button>
+                </div>
+            </div>
             <div class="ed-account-wrap" id="account-menu-wrap" hidden>
                 <button type="button" class="ed-icon-btn ed-account-trigger" id="account-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="账号与登录状态" title="账号">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -475,6 +502,10 @@
             </div>
             <div class="ed-modal-body">
                 <p id="confirm-modal-message"></p>
+                <label class="ed-confirm-option" id="confirm-modal-option" hidden>
+                    <input type="checkbox" id="confirm-modal-checkbox">
+                    <span id="confirm-modal-checkbox-label"></span>
+                </label>
             </div>
             <div class="ed-modal-foot">
                 <button type="button" class="ed-secondary-btn" data-confirm-cancel>取消</button>

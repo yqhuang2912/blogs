@@ -867,6 +867,152 @@ function createEditorServer(options = {}) {
                 return;
             }
 
+            // 8b. API：撤回已发布文章（转为草稿 + 删除已生成 HTML/assets 并更新 manifest，失败自动回滚）
+            if (pathname === '/api/unpublish' && method === 'POST') {
+                const payload = await readJsonBody(req);
+                let slug;
+                try {
+                    slug = normalizeSlug(payload.slug || '');
+                } catch (err) {
+                    sendJson(res, 400, { error: err.message });
+                    return;
+                }
+
+                await withDraftLock(slug, async () => {
+                    const safeDraftsDir = await assertWritableDirInside(rootDir, draftsDir);
+                    const filePath = resolvePathInside(safeDraftsDir, `${slug}.md`);
+                    const existingStat = await assertNotSymlinkIfExists(filePath);
+                    if (!existingStat) {
+                        sendJson(res, 404, { error: `找不到草稿：${slug}` });
+                        return;
+                    }
+
+                    if (
+                        typeof payload.expectedMtimeMs === 'number'
+                        && Number.isFinite(payload.expectedMtimeMs)
+                        && Math.abs(existingStat.mtimeMs - payload.expectedMtimeMs) > 1
+                    ) {
+                        sendJson(res, 409, {
+                            error: '该草稿已被其他窗口或外部程序修改，请重新加载后再撤回',
+                            conflict: true,
+                            currentMtimeMs: existingStat.mtimeMs,
+                        });
+                        return;
+                    }
+
+                    const manifestPosts = await readManifestPosts(manifestPath);
+                    const existing = manifestPosts.find((post) => String(post.slug) === slug) || null;
+                    const postHtmlPath = resolvePathInside(path.join(rootDir, 'posts'), `${slug}.html`);
+                    const postHtmlStat = await assertNotSymlinkIfExists(postHtmlPath);
+                    if (!existing && !postHtmlStat) {
+                        sendJson(res, 400, { error: '该文章尚未发布，无需撤回' });
+                        return;
+                    }
+
+                    const previousRaw = await fs.readFile(filePath, 'utf8');
+                    const baseDoc = payload.draft && typeof payload.draft === 'object'
+                        ? payload.draft
+                        : splitMarkdownDocument(previousRaw);
+                    const contentAsDraft = serializeDraftMarkdown({
+                        title: baseDoc.title,
+                        createdAt: baseDoc.createdAt,
+                        categories: baseDoc.categories,
+                        tags: baseDoc.tags,
+                        isDraft: true,
+                        extraFrontmatter: baseDoc.extraFrontmatter,
+                        body: baseDoc.body,
+                    });
+
+                    const wroteNewContent = contentAsDraft !== previousRaw;
+                    if (wroteNewContent) {
+                        await atomicWriteFileNoFollow(filePath, contentAsDraft);
+                    }
+
+                    const cliArgs = ['--mode', 'delete', '--slug', slug];
+                    if (existing?.id) {
+                        cliArgs.push('--id', String(existing.id));
+                    }
+
+                    try {
+                        const result = await publishRunner(cliArgs);
+                        const stat = await fs.stat(filePath);
+                        sendJson(res, 200, {
+                            ok: true,
+                            slug,
+                            isDraft: true,
+                            published: false,
+                            mtimeMs: stat.mtimeMs,
+                            output: result.stdout,
+                        });
+                    } catch (error) {
+                        if (wroteNewContent) {
+                            await atomicWriteFileNoFollow(filePath, previousRaw).catch(() => {});
+                        }
+                        throw error;
+                    }
+                });
+                return;
+            }
+
+            // 8c. API：删除草稿（可选连同已发布文章一并移除）
+            if (pathname === '/api/draft' && method === 'DELETE') {
+                const payload = await readJsonBody(req);
+                let slug;
+                try {
+                    slug = normalizeSlug(payload.slug || url.searchParams.get('slug') || '');
+                } catch (err) {
+                    sendJson(res, 400, { error: err.message });
+                    return;
+                }
+
+                await withDraftLock(slug, async () => {
+                    const safeDraftsDir = await assertWritableDirInside(rootDir, draftsDir);
+                    const filePath = resolvePathInside(safeDraftsDir, `${slug}.md`);
+                    const existingStat = await assertNotSymlinkIfExists(filePath);
+                    if (!existingStat) {
+                        sendJson(res, 404, { error: `找不到草稿：${slug}` });
+                        return;
+                    }
+
+                    if (
+                        typeof payload.expectedMtimeMs === 'number'
+                        && Number.isFinite(payload.expectedMtimeMs)
+                        && Math.abs(existingStat.mtimeMs - payload.expectedMtimeMs) > 1
+                    ) {
+                        sendJson(res, 409, {
+                            error: '该草稿已被其他窗口或外部程序修改，请重新加载后再删除',
+                            conflict: true,
+                            currentMtimeMs: existingStat.mtimeMs,
+                        });
+                        return;
+                    }
+
+                    let unpublished = false;
+                    if (payload.alsoUnpublish === true) {
+                        const manifestPosts = await readManifestPosts(manifestPath);
+                        const existing = manifestPosts.find((post) => String(post.slug) === slug) || null;
+                        const postHtmlPath = resolvePathInside(path.join(rootDir, 'posts'), `${slug}.html`);
+                        const postHtmlStat = await assertNotSymlinkIfExists(postHtmlPath);
+                        if (existing || postHtmlStat) {
+                            const cliArgs = ['--mode', 'delete', '--slug', slug];
+                            if (existing?.id) {
+                                cliArgs.push('--id', String(existing.id));
+                            }
+                            await publishRunner(cliArgs);
+                            unpublished = true;
+                        }
+                    }
+
+                    await fs.unlink(filePath);
+                    sendJson(res, 200, {
+                        ok: true,
+                        slug,
+                        unpublished,
+                    });
+                });
+                return;
+            }
+
             // 9. 静态资源（严格限制可执行内容权限，图片目录仅允许光栅图，文章页沙箱隔离）
             if (method === 'GET' || method === 'HEAD') {
                 if (pathname.startsWith('/editor/')) {
