@@ -26,7 +26,7 @@ mkdir -p /workspace/envs /workspace/envs/uv-cache /workspace/envs/pythons
 export UV_CACHE_DIR=/workspace/envs/uv-cache
 export UV_PYTHON_INSTALL_DIR=/workspace/envs/pythons
 ```
-<!--more-->
+<!-- more -->
 
 ### 创建虚拟环境
 ```shell
