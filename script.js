@@ -161,6 +161,7 @@ async function buildComponentMarkup(templateString, data, bodyContent, rootPrefi
         META_CLASS: metaClass,
         TITLE_ELEMENT: titleElement,
         EDIT_LINK_ATTR: 'hidden',
+        PDF_BTN_ATTR: headingTag === 'h1' ? '' : 'hidden',
     };
 
     const combinedMap = { ...data, ...baseMap };

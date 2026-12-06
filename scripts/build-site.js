@@ -365,6 +365,7 @@ function renderPostHeaderTemplate(template, attrs, metadata, rootPrefix) {
         TITLE: escapeHtml(titleText),
         TITLE_ELEMENT: titleElement,
         EDIT_LINK_ATTR: metadata?.slug ? `href="${escapeHtml(rootPrefix)}edit/?slug=${encodeURIComponent(metadata.slug)}"` : 'hidden',
+        PDF_BTN_ATTR: metadata ? '' : 'hidden',
         META_CLASS: metaClass,
         META: metaHtml,
     };
@@ -705,6 +706,7 @@ function renderIndexCardHtml(post, postHeaderTemplate, postCardTemplate, rootPre
         TITLE: escapeHtml(post.title || ''),
         TITLE_ELEMENT: titleElement,
         EDIT_LINK_ATTR: 'hidden',
+        PDF_BTN_ATTR: 'hidden',
         META_CLASS: 'post-meta',
         META: metaHtml,
         WRAPPER_CLASS: 'post-content-wrapper',
