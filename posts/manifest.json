@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-06T07:07:45.360Z",
-  "postCount": 28,
+  "generatedAt": "2026-12-06T07:08:07.211Z",
+  "postCount": 27,
   "posts": [
     {
       "id": "11419",
@@ -62,24 +62,6 @@
       ],
       "link": "posts/asr-external-lm-fusion.html",
       "metaText": "2026-09-19 | 分类：人工智能 | 标签：语音识别,语言模型"
-    },
-    {
-      "id": "11414",
-      "slug": "asr-hotword",
-      "title": "语音识别热词技术的原理剖析与工程实践",
-      "createdAt": "2026-09-19",
-      "day": "19",
-      "month": "Sep",
-      "categories": [
-        "人工智能"
-      ],
-      "tags": [
-        "语音识别",
-        "热词"
-      ],
-      "summary": [],
-      "link": "posts/asr-hotword.html",
-      "metaText": "2026-09-19 | 分类：人工智能 | 标签：语音识别,热词"
     },
     {
       "id": "11418",
