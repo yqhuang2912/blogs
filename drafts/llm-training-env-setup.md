@@ -56,7 +56,8 @@ uv pip install --no-deps "apache-tvm-ffi==0.1.9" "tilelang==0.1.8"
 ```
 
 ## Bugs
-### 1. OSError: libz3.so: cannot open shared object file: No such file or directory
+#### 1. OSError: libz3.so: cannot open shared object file: No such file or directory
+
 解决办法：
 ```shell
 sudo apt-get update
