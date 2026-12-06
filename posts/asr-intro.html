@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>语音识别简介 | 慢变量</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="icon" href="../icons/snail-tab.svg" type="image/svg+xml" sizes="any">
+
+    <script type="application/json" id="post-metadata">
+        {
+            "id": "11411",
+            "slug": "asr-intro",
+            "title": "语音识别简介",
+            "createdAt": "2026-09-17",
+            "day": "17",
+            "month": "Sep",
+            "categories": [
+                "人工智能"
+            ],
+            "tags": [
+                "语音识别"
+            ],
+            "summary": [],
+            "link": "posts/asr-intro.html"
+        }
+    </script>
+
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$'], ['\[', '\]']],
+                processEscapes: true,
+                processEnvironments: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" id="MathJax-script"
+        integrity="sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei"
+        crossorigin="anonymous" async></script>
+</head>
+
+<body>
+    <div class="page-container">
+        <div data-include="../partials/navbar.html"></div>
+
+    <main class="main-content">
+        <div class="wrapper">
+            <article class="post">
+                <div data-component="post-header"
+                     data-day="17"
+                     data-month="Sep"
+                     data-year="2026"
+                     data-title="语音识别简介"
+                     data-link=""
+                     data-meta="&lt;span class=&quot;meta-item meta-categories&quot;&gt;分类：&lt;a href=&quot;#&quot;&gt;人工智能&lt;/a&gt;&lt;/span&gt;&lt;span class=&quot;meta-divider&quot;&gt;|&lt;/span&gt;&lt;span class=&quot;meta-item meta-tags&quot;&gt;标签：&lt;a href=&quot;#&quot;&gt;语音识别&lt;/a&gt;&lt;/span&gt;"
+                     data-heading="h1"
+                     data-meta-class="post-meta"
+                     data-title-class="post-title"></div>
+
+                <div class="post-content single-post-content">
+                <p>语音识别（Automatic Speech Recognition, ASR），就是将一段语音转成一串对应的文本的过程，本质上是一个从语音到文字的翻译过程。</p>
+                <section class="post-section" id="从空气振动到数字"><h2 data-heading-id="从空气振动到数字">从空气振动到数字</h2>
+                <p>我们说话时，声带振动带动空气，形成疏密变化的的压力波。麦克风把这个压力的变化转成电压变化，这是模拟信号，是连续的。计算机存不了连续的东西，所以要采样：每隔一小段时间量一次电压，记成一个数。语音识别的行业标准采样率为$16\text{kHz}$，相当于每秒测量记录$16000$个整数。</p>
+                <ul>
+                <li><strong>为什么是16000？</strong> 奈奎斯特采样定理：要无失真的还原频率为$f$的信号，采样率至少要$2f$。人说话的有效信息基本在$8\text{kHz}$以下，所以$16\text{kHz}$就够用了。</li>
+                <li><strong>电话为什么是8kHz？</strong> 因为传统打电话带宽只到$0.3 \sim 3.4\text{kHz}$。这就是为什么客服录音识别率天然低于会议录音，因为高频信息在传输时就丢了，<code>s</code>和<code>sh</code>，<code>f</code>和<code>h</code>这类区别靠高频，丢了就不分清了。</li>
+                </ul>
+                <p>所以：$1$秒钟语音=$16000$个整数。$10s$的语音会采样$16$万个数。</p>
+                <!-- more -->
+                
+                <p>回到我们做语音识别，一个很自然的想法就是我们直接做成一个字典，把每个词的语音波形存下来作为字典的key，对应的文本作为value，来一段新音频，直接查字典比对一下。可惜的是这样效果不好，原因有三个：</p>
+                <ol>
+                <li>同一个人说两遍同一个词，波形可能完全不同。语速快一点，音高高一点，波形就对不上了；</li>
+                <li>不同人的差异更大，男女生基频差一倍；</li>
+                <li>组合爆炸。汉语常用词几万个，同音词也非常多，英文还有各种连读，根本存不过来。</li>
+                </ol>
+                <p>所以我们需要把波形变成更稳定，更加抽象的表示。</p>
+                <p>标准的做法是：
+                $$\text{原始波形} \stackrel{\text{分帧}}{\longrightarrow}\text{一帧一帧的短片段}\stackrel{\text{变换}}{\longrightarrow}\text{每帧一个特征向量}$$</p>
+                <p><img src="../assets/11411/2b54c86b-44eb-4c4a-b8b0-4cbcd095a135.png" alt="image.png" loading="lazy" decoding="async"></p>
+                <ul>
+                <li><p><strong>为什么帧窗宽是25ms</strong></p>
+                <p>语音信号整体是变化的，但在 20~30ms 这么短的时间内可以近似看作稳定（短时平稳）。太短了看不出频率结构，太长了里面已经换音了。</p>
+                </li>
+                <li><p><strong>为什么要重叠</strong></p>
+                <p>防止音素边界正好落在两帧之间被切碎。</p>
+                </li>
+                </ul>
+                <p>我们可以得到每一帧$25\text{ms} \times 16\text{kHz} = 400$个采样点。切分帧之后，还需要经过一系列变换（加窗 -&gt; 傅立叶变换 -&gt; 梅尔滤波器组 -&gt; 取对数）变成$80$维的向量，这就是FBank特征（filter bank，滤波器组特征）。</p>
+                <blockquote>
+                <p>梅尔（Mel）滤波器组是什么？</p>
+                <p>人耳对频率的感知不是线性的：100Hz和200Hz你觉得差很多，但是5000Hz和5100Hz却几乎听不出差别。梅尔刻度就是模拟人耳这个特性的非线性频率刻度。梅尔滤波器组 = 在低频密集、高频稀疏地摆一排滤波器，符合人耳的分辨能力。</p>
+                <p>梅尔值和频率之间的关系是：
+                $$m=2595*\log_{10}(1+\frac{f}{700})$$
+                $$f=700(10^{\frac{m}{2595}}-1)$$
+                取$f\in[0,8000]$Hz，曲线单调递增，但增长逐渐变缓；$1000$Hz约对应$1000$mel。</p>
+                <figure>
+                  <img src="../assets/11411/76ee1c3e-7189-4de6-aded-ac995bc5dd2c.png" alt="mel-frequency-curve.png" width="80%" loading="lazy" decoding="async"></figure></blockquote>
+                
+                
+                <p>一般来说，在FBank之后再做一次离散余弦变换（DCT）得到的13维特征，就得到梅尔频率倒谱系数MFCC，这是深度学习之前的主流。但是现在神经网络能自己学，所以大多直接用FBank，甚至直接用原始波形。</p>
+                <p>至此，我们就得到了语音识别模型的输入，一段$10$秒的语音可以用一个$1000\times 80$的矩阵表示，我们把它记做$X$。</p>
+                <blockquote>
+                <p>$10$s = $10000$ms, 每$25$ms一个一个窗口，帧移$10$s，那么一共有$10000/10=1000$个窗口，每隔窗口会被编码成一个$80$维的向量（FBank特征），所以是$1000\times 80$的矩阵</p>
+                </blockquote>
+                <p>而我们要的语音识别模型的输出，是一串文字，可以记为$W$，所以：语音识别就是已知$X$，求最可能的$W$。
+                $$W^\ast=\arg\max_W P(W|X) \tag{1}$$
+                这是判别式建模。直接建模<code>声音→文字</code>，现代端到端模型就是这么干的。但在2015年之前这条路走不通，因为需要海量的音频+转写配对数据，而这种数据极贵，人工逐句转写的话，成本大概$1$小时音频要$5\sim 10$小时人工。</p>
+                </section><section class="post-section" id="声学模型和语言模型"><h2 data-heading-id="声学模型和语言模型">声学模型和语言模型</h2>
+                <p>我们可以使用贝叶斯公式将公式$(1)$中的$P(W|X)$展开成等价的形式：
+                $$
+                P(W|X)=\frac{P(W,X)}{P(X)}=\frac{P(X|W)\cdotp(W)}{P(X)} \tag{2}
+                $$</p>
+                <p>因为我们是对所有的$W$取$\arg\max$，而$P(X)$跟$W$无关（简单理解就是这段音频就摆在那里，不管你猜什么文字，都不会影响它），所以分母可以直接扔掉：
+                $$
+                W^\ast=\arg\max_W P(W|X)=\arg\max_W \underbrace{P(X|W)}_{声学模型}\cdot \underbrace{P(W)}_{语言模型} \tag{3}
+                $$</p>
+                <p>这就是噪声信道模型（Noisy Channel Model）。直观来说，就是说话人心里本来有一句话$W$，这句话经过一个有噪声的信道（口腔、空气、麦克风、信道编码）变成了声音$X$，我们的ASR任务是反推原话，其中：</p>
+                <ul>
+                <li>$P(W)$：这句话本身有多像人话？--<strong>语言模型</strong></li>
+                <li>$P(X|W)$：假设他说的就是这段话$W$，发出这段声音的可能性有多大？--<strong>声学模型</strong></li>
+                </ul>
+                <p><strong>为什么要拆开？</strong>
+                因为两个模型的训练数据的来源完全不同</p>
+                <table>
+                <thead>
+                <tr>
+                <th>模型</th>
+                <th>数据</th>
+                <th>成本</th>
+                </tr>
+                </thead>
+                <tbody><tr>
+                <td>声学模型$P(X|W)$</td>
+                <td>音频+对应转写文本</td>
+                <td>贵，$1$小时音频要$5\sim 10$小时人工</td>
+                </tr>
+                <tr>
+                <td>语言模型$P(W)$</td>
+                <td>纯文本，不需要音频</td>
+                <td>便宜，网上公开文本，内部文档，获取方便</td>
+                </tr>
+                </tbody></table>
+                <p>这就是噪声信道模型的价值所在，它把<strong>声音怎么发</strong>和<strong>话可能怎么说</strong>解耦成两个独立训练的模块。声学模型负责前者，它的成本高但需求封闭、可跨领域永久复用；语言模型+发音词典负责后者，它的需求无限开放但训练数据是免费的纯文本。</p>
+                <blockquote>
+                <p>对一些垂直领域，比如电网来说：你不需要一秒钟的电网音频，就能让一个通用语音识别系统学会5万个电网专有名词，这件事靠的是语言模型和发音词典，不是声学模型。但是我们有海量的调度规程，操作票，设备台账，缺陷工单，这些全是纯文本，全部都可以拿来训练语言模型，而不需要一秒钟的标注音频。</p>
+                </blockquote>
+                <p>还有一些细节。比如我们看公式$(3)$理论上是连乘的形式，但一句话有几十个词、上千帧，概率连乘会得到$10^{-300}$这种数，浮点数会直接下溢变成$0$。所以工程上一律取对数，乘法变加法：
+                $$
+                W^* = \arg\max_W \left[ \log P(X|W) + \log P(W) \right] \tag{4}
+                $$
+                因为对数是单调递增函数，所以$\arg\max$的结果不变。这是一个纯粹的数值稳定性技巧，没有任何理论改动。</p>
+                <p>实际系统里，还会有两个系数：
+                $$
+                W^* = \arg\max_W \left[ \log P(X|W) + \alpha \cdot \log P(W) + \beta \cdot \|W\| \right] \tag{5}
+                $$
+                其中：</p>
+                <ul>
+                <li><p>$\alpha$是语言模型权重（LM scale）</p>
+                <p>声学模型对每一帧都输出一个概率，10秒语音就是1000帧，这1000个对数概率加起来，动态范围极大。语言模型只对每个词输出一个概率，几十个词而已。两者尺度差了一两个数量级，所以需要一个参数来平衡。一般实践中，典型$\alpha$在$10\sim 17$之间。</p>
+                </li>
+                <li><p>$\beta$是词插入惩罚（Word Insertion Penalty）</p>
+                <p>语言模型每多一个词，就要多乘一个小于$1$的概率，所以系统倾向于输出更短的句子（少说几个词分数更高），从而产生删除错误，$\beta$的作用就是给每个词一点固定奖励来补偿。</p>
+                </li>
+                </ul>
+                <p>这两个系数一般需要在开发集上进行调参以取得最优的的取值。</p></section>
+                </div>
+
+                <div data-component="post-navigation"></div>
+            </article>
+        </div>
+
+        <div data-include="../partials/sidebar-post.html"></div>
+    </main>
+
+    <div data-include="../partials/footer.html"></div>
+    </div><!-- end page-container -->
+
+    <script src="../script.js"></script>
+</body>
+
+</html>

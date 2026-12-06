@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>语音识别外部语言模型解码融合方式 | 慢变量</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="icon" href="../icons/snail-tab.svg" type="image/svg+xml" sizes="any">
+
+    <script type="application/json" id="post-metadata">
+        {
+            "id": "11415",
+            "slug": "asr-external-lm-fusion",
+            "title": "语音识别外部语言模型解码融合方式",
+            "createdAt": "2026-09-19",
+            "day": "19",
+            "month": "Sep",
+            "categories": [
+                "人工智能"
+            ],
+            "tags": [
+                "语音识别",
+                "语言模型"
+            ],
+            "summary": [],
+            "link": "posts/asr-external-lm-fusion.html"
+        }
+    </script>
+
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$'], ['\[', '\]']],
+                processEscapes: true,
+                processEnvironments: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" id="MathJax-script"
+        integrity="sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei"
+        crossorigin="anonymous" async></script>
+</head>
+
+<body>
+    <div class="page-container">
+        <div data-include="../partials/navbar.html"></div>
+
+    <main class="main-content">
+        <div class="wrapper">
+            <article class="post">
+                <div data-component="post-header"
+                     data-day="19"
+                     data-month="Sep"
+                     data-year="2026"
+                     data-title="语音识别外部语言模型解码融合方式"
+                     data-link=""
+                     data-meta="&lt;span class=&quot;meta-item meta-categories&quot;&gt;分类：&lt;a href=&quot;#&quot;&gt;人工智能&lt;/a&gt;&lt;/span&gt;&lt;span class=&quot;meta-divider&quot;&gt;|&lt;/span&gt;&lt;span class=&quot;meta-item meta-tags&quot;&gt;标签：&lt;a href=&quot;#&quot;&gt;语音识别&lt;/a&gt;,&lt;a href=&quot;#&quot;&gt;语言模型&lt;/a&gt;&lt;/span&gt;"
+                     data-heading="h1"
+                     data-meta-class="post-meta"
+                     data-title-class="post-title"></div>
+
+                <div class="post-content single-post-content">
+                <p>前面我们介绍了完整的语音识别算法包括特征提取、声学模型、语言模型和解码，其中语言模型负责计算词序列$W=\{w_1,\cdots,w_n\}$的概率估计$P(W)$。并且语言模型在识别过程中可以帮助引导和限制备选词假设之间的搜索结果。</p>
+                <p>语言模型是通过学习大量文本数据来预测或生成语言内容的模型。语言模型的核心目标是学习词语或字符序列的分布，以便在给定上下文的情况下，预测下一词的可能性，或生成合理的句子和段落。</p>
+                <p>前面也介绍了，语言模型大致可以分为两大类：</p>
+                <ul>
+                <li>基于统计的语言模型，如N-gram；</li>
+                <li>基于神经网络的语言模型，如RNN, Transformer等；</li>
+                </ul>
+                <!-- more -->
+                
+                <p>无论哪种形态的语言模型最终都是要和声学模型一起使用，但是可以选择在不同的位置加入语言模型以达到不同的效果，下面就介绍下融合几种方式：</p>
+                <section class="post-section" id="shallow-fusion"><h2 data-heading-id="shallow-fusion">Shallow Fusion</h2>
+                <p>首先很容易想到，声学模型有个得分，语言模型也有个得分，加权求和不就好了，这就是最传统的浅层融合的方法。声学模型和语言模型分开训练，然后在声学模型beam-search时做得分的加权，即：
+                $$
+                W^* = \arg\max_W \left[ \log P(X|W) + \alpha \cdot \log P(W) + \beta \cdot \|W\| \right]
+                $$</p>
+                <p>在浅层融合之中，声学模型和语言模型完全独立的，可以随意地更换语言模型，比如从N-gram切换到Transformer，只需要重新调整语言模型权重即可。</p>
+                </section><section class="post-section" id="语言模型重新打分rescoring"><h2 data-heading-id="语言模型重新打分rescoring">语言模型重新打分Rescoring</h2>
+                <p>由于浅层融合是在token级别进行的融合，计算量随着句子的长度而增加，那么有没有开销比较小的方法呢？答案是肯定的，可以在整个句子解码后，对句子级别的n-best结果使用语言模型打分，然后与声学模型得分加权，即</p>
+                <p><img src="../assets/11415/1864a4af-8610-41e4-9d9a-7e0559ae8593.png" alt="" loading="lazy" decoding="async"></p>
+                <p>虽然相比Shallow Fusion逐token计算语言模型得分，重新打分的方法减少了计算量，但是其搜索空间减少为句子级别的n-best，因此精度相对于Shallow Fusion有所下降。</p>
+                </section><section class="post-section" id="bert等这类语言模型怎么融合？"><h2 data-heading-id="bert等这类语言模型怎么融合？">Bert等这类语言模型怎么融合？</h2>
+                <p>两种思路：</p>
+                <h3 id="1-前面提到的重新打分的方式">1. 前面提到的重新打分的方式</h3>
+                <p>还是使用我们前面一直在说的例子，假设调度员说<code>合上一号主变开关</code></p>
+                <p><strong>第一步：ASR第一遍解码输出5-best</strong></p>
+                <p>分数是对数似然，越大越好；这些分数里已经包含了n-gram浅层融合的贡献）</p>
+                <table>
+                <thead>
+                <tr>
+                <th>排名</th>
+                <th>候选</th>
+                <th>ASR分数</th>
+                </tr>
+                </thead>
+                <tbody><tr>
+                <td>1</td>
+                <td>合上一号主编开关</td>
+                <td><strong>−12.30</strong></td>
+                </tr>
+                <tr>
+                <td>2</td>
+                <td>合上一号主变开关</td>
+                <td>−12.85</td>
+                </tr>
+                <tr>
+                <td>3</td>
+                <td>河上一号主编开关</td>
+                <td>−14.20</td>
+                </tr>
+                <tr>
+                <td>4</td>
+                <td>合伤一号主编开关</td>
+                <td>−15.10</td>
+                </tr>
+                <tr>
+                <td>5</td>
+                <td>合上一号主变开官</td>
+                <td>−15.60</td>
+                </tr>
+                </tbody></table>
+                <p>注意第1名和第2名只差0.55，说明ASR自己也很犹豫</p>
+                <p><strong>第二步：BERT用PLL打分</strong></p>
+                <p>mask掉有分歧的位置：第1、2位，可以得到下面的结果</p>
+                <table>
+                <thead>
+                <tr>
+                <th>候选</th>
+                <th>BERT PLL</th>
+                </tr>
+                </thead>
+                <tbody><tr>
+                <td>合上一号主编开关</td>
+                <td><strong>−9.40</strong></td>
+                </tr>
+                <tr>
+                <td>合上一号主变开关</td>
+                <td><strong>−1.85</strong></td>
+                </tr>
+                <tr>
+                <td>河上一号主编开关</td>
+                <td>−13.20</td>
+                </tr>
+                <tr>
+                <td>合伤一号主编开关</td>
+                <td>−15.80</td>
+                </tr>
+                <tr>
+                <td>合上一号主变开官</td>
+                <td>−8.10</td>
+                </tr>
+                </tbody></table>
+                <p>由于bert是双向的，看到句尾的<code>开关</code>，它就知道前面应该是<code>主变</code>，这种双向建模的能力是浅层融合做不到的。</p>
+                <h3 id="2-知识蒸馏">2. 知识蒸馏</h3>
+                <p>前面所有方案，外部语言模型在<strong>推理时</strong>都要在场。能不能让BERT只在训练时出现，推理时完全不用？可以用知识蒸馏的方式</p>
+                <ul>
+                <li>训练时</li>
+                </ul>
+                <figure>
+                  <img src="../assets/11415/afa85b2a-a63b-4e0a-b4c2-8adcd44674fb.png" alt="image.png" width="60%" loading="lazy" decoding="async">
+                </figure>
+                
+                <p>总的损失函数如下：
+                $$
+                L=L_{\text{ASR原始损失}} + \gamma KL( P_{teacher} ‖ P_{student} )
+                $$</p>
+                <ul>
+                <li>推理时
+                 只跑ASR模型，不需要bert，就没有外部模型的额外开销和延迟</li>
+                </ul></section>
+                </div>
+
+                <div data-component="post-navigation"></div>
+            </article>
+        </div>
+
+        <div data-include="../partials/sidebar-post.html"></div>
+    </main>
+
+    <div data-include="../partials/footer.html"></div>
+    </div><!-- end page-container -->
+
+    <script src="../script.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>01 语音识别在解什么问题，以及语言模型为什么存在 | 慢变量</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="icon" href="../icons/snail-tab.svg" type="image/svg+xml" sizes="any">
+
+    <script type="application/json" id="post-metadata">
+        {
+            "id": "11412",
+            "slug": "asr-why-language-model",
+            "title": "01 语音识别在解什么问题，以及语言模型为什么存在",
+            "createdAt": "2026-09-17",
+            "day": "17",
+            "month": "Sep",
+            "categories": [
+                "人工智能"
+            ],
+            "tags": [
+                "语音识别"
+            ],
+            "summary": [],
+            "link": "posts/asr-why-language-model.html"
+        }
+    </script>
+
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$'], ['\[', '\]']],
+                processEscapes: true,
+                processEnvironments: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" id="MathJax-script"
+        integrity="sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei"
+        crossorigin="anonymous" async></script>
+</head>
+
+<body>
+    <div class="page-container">
+        <div data-include="../partials/navbar.html"></div>
+
+    <main class="main-content">
+        <div class="wrapper">
+            <article class="post">
+                <div data-component="post-header"
+                     data-day="17"
+                     data-month="Sep"
+                     data-year="2026"
+                     data-title="01 语音识别在解什么问题，以及语言模型为什么存在"
+                     data-link=""
+                     data-meta="&lt;span class=&quot;meta-item meta-categories&quot;&gt;分类：&lt;a href=&quot;#&quot;&gt;人工智能&lt;/a&gt;&lt;/span&gt;&lt;span class=&quot;meta-divider&quot;&gt;|&lt;/span&gt;&lt;span class=&quot;meta-item meta-tags&quot;&gt;标签：&lt;a href=&quot;#&quot;&gt;语音识别&lt;/a&gt;&lt;/span&gt;"
+                     data-heading="h1"
+                     data-meta-class="post-meta"
+                     data-title-class="post-title"></div>
+
+                <div class="post-content single-post-content">
+                <section class="post-section" id="一、声音进入到计算机，到底变成了什么？"><h2 data-heading-id="一、声音进入到计算机，到底变成了什么？">一、声音进入到计算机，到底变成了什么？</h2>
+                <h3 id="11-从空气振动到数字">1.1 从空气振动到数字</h3>
+                <p>我们说话时，声带振动带动空气，形成疏密变化的的压力波。麦克风把这个压力的变化转成电压变化。这是模拟信号，是连续的。</p>
+                <p>计算机存不了连续的东西，所以要采样：每隔一小段时间量一次电压，记成一个数。</p>
+                <ul>
+                <li>采样率16kHz=每秒量16000个整数。这是语音识别的行业标准。</li>
+                <li>为什么是16000？奈奎斯特采样定理：要无失真的还原频率为f的信号，采样率至少要2f。人说话的有效信息基本在8kHz以下，所以16kHz就够用了。</li>
+                <li>电话为什么是8kHz？因为传统打电话带宽只到3.4kHz，历史包袱。这就是为什么客服录音识别率天然低于会议录音--高频信息在传输时就丢了，s和sh，f和h这类区别靠高频，丢了就不分清了。</li>
+                </ul>
+                <p>所以：1秒钟语音=16000个整数。10s的调度电话=16万个数。</p>
+                <h3 id="12-语音识别为什么不直接拿16000个数去比对">1.2 语音识别为什么不直接拿16000个数去比对</h3>
+                <p>你可能会想，把“合上”这个词的波形存下来，来一段新音频就比对一下，像不像就行了。</p>
+                <p>不行。原因有三个：</p>
+                <ol>
+                <li>同一个人说两遍，波形完全不同。语速快一点，音高高一点，波形就对不上了</li>
+                <li>不同人的差异更大。男女声基频差一倍</li>
+                <li>组合爆炸。汉语常用词几万个，还有各种连读，存不过来。</li>
+                </ol>
+                <p>所以需要把波形变成更稳定，更抽象的表示。</p>
+                <h3 id="13-特征提取：分帧与fbank">1.3 特征提取：分帧与FBank</h3>
+                <p>标准的做法：</p>
+                <p>原始波形 ---分帧---&gt; 一帧一帧的短片段 ---变换---&gt; 每帧一个特征向量</p>
+                <p><img src="../assets/11412/8ca84f89-b177-4d52-ae20-53c0ab960fff.png" alt="" loading="lazy" decoding="async"></p>
+                <p>**为什么 25ms？ **</p>
+                <p>语音信号整体是变化的，但在 20~30ms 这么短的时间内可以近似看作稳定（短时平稳）。</p>
+                <p>太短了看不出频率结构，太长了里面已经换音了。</p>
+                <p>**为什么要重叠？ **</p>
+                <p>防止音素边界正好落在两帧之间被切碎。</p>
+                <p>每一帧25ms x 16kHz = 400个采样点，经过一系列变换（加窗 -&gt; 傅立叶变换 -&gt; 梅尔滤波器组 -&gt; 取对数）变成80维的向量。这就是FBank特征（filter bank，滤波器组特征）</p>
+                <blockquote>
+                <p>梅尔（Mel）是什么？ 人耳对频率的感知不是线性的：100Hz和200Hz你觉得差很多，5000Hz和5100Hz你几乎听不出差别。梅尔刻度就是模拟人耳这个特性的非线性频率刻度。梅尔滤波器组 = 在低频密集、高频稀疏地摆一排滤波器，符合人耳的分辨能力。</p>
+                <p>MFCC是在FBank之后再做一次离散余弦变换（DCT）得到的13维特征，是深度学习之前的主流。现在神经网络能自己学，所以大多直接用FBank，甚至直接用原始波形。</p>
+                </blockquote>
+                <p>结论：一段10秒的语音 = 一个1000 x 80的矩阵。我们把它记做X（观测序列）</p>
+                <blockquote>
+                <p>10s = 10000ms, 每25ms一个一个窗口，帧移10s，那么一共有10000/10=1000个窗口，每隔窗口会被编码成一个80维的向量，所以是1000x80的矩阵</p>
+                </blockquote>
+                <p>我们要的语音识别模型的输出，是一串文字，可以记为W，比如W=合上一号主变开关</p>
+                <p>语音识别 = 已知X，求最可能的W</p>
+                </section><section class="post-section" id="二、噪声信道模型：语言模型从哪里来的"><h2 data-heading-id="二、噪声信道模型：语言模型从哪里来的">二、噪声信道模型：语言模型从哪里来的</h2>
+                <h3 id="21-最直观的做法和问题">2.1 最直观的做法和问题</h3>
+                <p>语音识别 = 已知X，求最可能的W最直接的写法</p>
+                <div class="math-block">$$
+                W^\ast=\arg\max_W P(W|X)
+                $$</div>
+                <p>翻译成人话：在所有可能的文字序列里，找那个在听到这段声音的条件下，概率最大的。</p>
+                <p>这叫判别式建模。直接建模 <code>声音 → 文字</code>。现代端到端模型就是这么干的。但在2015年之前这条路走不通，因为需要海量的<code>音频+转写</code>配对数据，而这种数据极贵，人工逐句转写，1小时音频要5~10小时人工。</p>
+                <h3 id="22-贝叶斯公式把问题展开">2.2 贝叶斯公式把问题展开</h3>
+                <p>贝叶斯公式</p>
+                <div class="math-block">$$
+                P(W|X)=\frac{P(W,X)}{P(X)}=\frac{P(X|W)\cdotp(W)}{P(X)}
+                $$</div>
+                <p>因为我们是对所有的$W$取$\arg\max$，而$P(X)$跟$W$无关（这段音频就摆在那里，不管你猜什么文字，都不会影响它），所以分母可以直接扔掉：</p>
+                <div class="math-block">$$
+                W^\ast=\arg\max_W P(W|X)=\arg\max_W \underbrace{P(X|W)}_{声学模型}\cdot \underbrace{P(W)}_{语言模型}
+                $$</div>
+                <p>这就是噪声信道模型（Noisy Channel Model）</p>
+                <p>它的比喻是这样的：说话人心里本来有一句话$W$，这句话经过一个有噪声的信道（口腔、空气、麦克风、信道编码）变成了声音$X$。我们的任务是反推原话。</p>
+                <ul>
+                <li>$P(W)$：这句话本身有多像人话？--语言模型</li>
+                <li>$P(X|W)$：假设他说的就是这段话$W$，发出这段声音的可能性有多大？--声学模型</li>
+                </ul>
+                <h3 id="23-为什么这个拆分是革命性的？">2.3 为什么这个拆分是革命性的？</h3>
+                <p>因为两个模型的训练数据的来源完全不同</p>
+                <p><img src="../assets/11412/c8a69e8a-34e9-475a-a5de-16764b12cad4.png" alt="" loading="lazy" decoding="async"></p>
+                <p>这就是噪声信道模型的价值，在于把<code>声音怎么发</code>和<code>话可能怎么说</code>解耦成两个独立训练的模块。声学模型负责前者，它的成本高但需求封闭、可跨领域永久复用；语言模型+发音词典负责后者，它的需求无限开放但训练数据是免费的纯文本。</p>
+                <blockquote>
+                <p>对电网的直接含义是：你不需要一秒钟的电网音频，就能让一个通用语音识别系统学会5万个电网专有名词，这件事靠的是语言模型和发音词典，不是声学模型。</p>
+                </blockquote>
+                <p>对电网尤其关键--有海量的调度规程，操作票，设备台账，缺陷工单，这些全是纯文本，全部都可以拿来训练语言模型，而不需要一秒钟的标注音频。</p>
+                <p>$P(X|W)$还可以继续往下拆分，经典系统里它其实是三层：</p>
+                <pre><code class="language-shellscript">文字 W              合上一号主变开关
+  │
+  │  ← 发音词典（Lexicon）：查表，人写的，不是学出来的
+  ↓
+音素序列   h e_2   sh ang_4   i_1 h ao_4   zh u_3 b ian_4 ...
+  │
+  │  ← HMM拓扑：每个音素切成3个状态
+  ↓
+状态序列            s1 s1 s2 s2 s2 s3 | s1 s2 s3 ...
+  │
+  │  ← 声学模型（真正需要音频训练的，只有这一层）
+  ↓
+声学特征 X          1000 × 80 的矩阵</code></pre>
+                <p>真正吃音频的只有最后一层。 而这一层要学的东西是：</p>
+                <blockquote>
+                <p>第217号音素状态听起来是什么样的?
+                注意它要学的对象是音素，不是词。</p>
+                </blockquote>
+                <p>这一层的输出空间有多大？固定且很小</p>
+                <p><img src="../assets/11412/dd3e6865-a9be-4364-8d4d-b1d2271e3d95.png" alt="" loading="lazy" decoding="async"></p>
+                <h3 id="24-用一个例子看语言模型在干什么？">2.4 用一个例子看语言模型在干什么？</h3>
+                <p>假设声学模型听完一段音频，输出了这几个候选（它只管发音像不像）：</p>
+                <p>候选A： 合上 一号 主变 开关</p>
+                <p>候选B： 核上 一号 主变 开关</p>
+                <p>候选C： 河上 一号 主变 开关</p>
+                <p>候选D： 合上 一号 主编 开关</p>
+                <p>在中文里，<code>合/核/河</code>发音完全一样（hé），<code>主变/主编</code>也极其接近（zhǔbiàn）。声学模型给这四个候选的分数几乎相同。</p>
+                <p>这时候语言模型介入：</p>
+                <p>P("合上一号主变开关")  = 高       ← 调度语料里天天出现</p>
+                <p>P("核上一号主变开关")  = 极低   ← "核上"根本不是词</p>
+                <p>P("河上一号主变开关")  = 极低   ← 语法不通</p>
+                <p>P("合上一号主编开关")  = 低       ← "主编"是词，但和"合上""开关"搭不上</p>
+                <p>中文没有词间空格、同音字极多，语言模型的作用比英文大得多。</p>
+                <p>这是理解中文 ASR 的一个核心点。</p>
+                <h3 id="25-实际用的对数的形式">2.5 实际用的对数的形式</h3>
+                <p>理论公式是连乘。但一句话有几十个词、上千帧，概率连乘会得到 10⁻³⁰⁰ 这种数——浮点数会直接下溢变成 0。</p>
+                <p>所以工程上一律取对数，乘法变加法：</p>
+                <div class="math-block">$$
+                W^* = \arg\max_W \left[ \log P(X \mid W) + \log P(W) \right]
+                $$</div>
+                <blockquote>
+                <p>对数是单调递增函数，所以 argmax 的结果不变。这是一个纯粹的数值稳定性技巧，没有任何理论改动。</p>
+                </blockquote>
+                <h3 id="26-两个理论上不该存在的经验系数">2.6 两个理论上不该存在的经验系数</h3>
+                <p>实际系统里，公式长这样：</p>
+                <div class="math-block">$$
+                W^* = \arg\max_W \left[ \log P(X \mid W) + \alpha \cdot \log P(W) + \beta \cdot |W| \right]
+                $$</div>
+                <p>多出来的$\alpha$和$\beta$，理论上不该有，但不加系统就不好用。原因：</p>
+                <h4 id="math31（语言模型权重，lm-scale）">$\alpha$（语言模型权重，LM scale）</h4>
+                <p>声学模型对每一帧都输出一个概率，10 秒语音就是1000帧，这1000个对数概率加起来，动态范围极大。语言模型只对每个词输出一个概率，几十个词而已。两者尺度差了一两个数量级。</p>
+                <p>更根本的原因是：声学模型里做了大量独立性假设（假设各帧独立），这些假设是错的，导致它过度自信——分数的绝对值被夸大了。所以要给语言模型一个放大系数来平衡。</p>
+                <p>Kaldi这类混合系统里，典型$\alpha$在 10~17之间（等价的说法是把声学分数乘以1/10～1/17，叫acoustic scale）。端到端系统里通常写成$\lambda$，典型值0.1～0.6（因为尺度不同）</p>
+                <h4 id="math34（词插入惩罚，word-insertion-penalty）">$\beta$（词插入惩罚，Word Insertion Penalty）</h4>
+                <p>语言模型每多一个词，就要多乘一个小于1的概率，所以$\alpha$越大，系统越倾向于输出更短的句子（少说几个词分数更高），产生删除错误。$\beta$给每个词一点固定奖励来补偿。这两个系数必须在开发集上调</p>
+                </section><section class="post-section" id="三、语言模型的数学定义"><h2 data-heading-id="三、语言模型的数学定义">三、语言模型的数学定义</h2>
+                <h3 id="31-语言模型是什么：一个给句子打分的函数">3.1 语言模型是什么：一个给句子打分的函数</h3>
+                <p>语言模型是一个函数，输入一个词序列，输出这个序列作为一句话出现的概率。</p>
+                <div class="math-block">$$
+                P(W) = P(w_1, w_2, \ldots, w_n)
+                $$</div>
+                <p>比如P(合上, 一号, 主变, 开关) 应该比较大，P(开关, 主变, 合上, 一号) 应该比较小。</p>
+                <h3 id="32-链式法则：把联合概率拆成条件概率">3.2 链式法则：把联合概率拆成条件概率</h3>
+                <p>概率论的链式法则（这是恒等式，没有任何近似）：</p>
+                <div class="math-block">$$
+                P(w_1, \ldots, w_n) = P(w_1) \cdot P(w_2 \mid w_1) \cdot P(w_3 \mid w_1, w_2) \cdots P(w_n \mid w_1, \ldots, w_{n-1})
+                $$</div>
+                <p>写紧凑一点：</p>
+                <div class="math-block">$$
+                P(W) = \prod_{i=1}^{n} P(w_i \mid w_1^{i-1})
+                $$</div>
+                <p>其中$w_1^{i-1}$表示$w_1$到$w_{i-1}$这一整段历史。</p>
+                <p>这一步把给整句打分变成了逐词预测下一个词，非常关键。因为解码是从左到右一个词一个词猜的，这个形式正好匹配解码过程。</p>
+                <p>具体到我们的例子：</p>
+                <p>P(合上 一号 主变 开关)</p>
+                <p>  = P(合上)</p>
+                <p>  × P(一号 | 合上)</p>
+                <p>  × P(主变 | 合上 一号)</p>
+                <p>  × P(开关 | 合上 一号 主变)</p>
+                <h3 id="33-问题：最后一项根本估不出来">3.3 问题：最后一项根本估不出来</h3>
+                <p>P(开关 | 合上 一号 主变) 要怎么算？最朴素的办法是数数：</p>
+                <div class="math-block">$$
+                P(\text{开关} \mid \text{合上 一号 主变}) = \frac{\text{count(合上 一号 主变 开关)}}{\text{count(合上 一号 主变)}}
+                $$</div>
+                <p>但如果句子有20个词，最后一项的历史就是19个词的序列，这个特定的19词序列在任何语料里都极可能一次都没出现过，分母是 0，算不了。</p>
+                <h3 id="34-马尔可夫假设：砍掉历史">3.4 马尔可夫假设：砍掉历史</h3>
+                <p>n-gram模型的全部内容就是一句话：假设只有最近$n-1$个词有用。</p>
+                <div class="math-block">$$
+                P(w_i \mid w_1^{i-1}) \approx P(w_i \mid w_{i-n+1}^{i-1})
+                $$</div>
+                <p>这叫$n-1$阶马尔可夫假设。</p>
+                <p><img src="../assets/11412/c1595218-5e69-4f8e-8113-86ef934ed78a.png" alt="" loading="lazy" decoding="async"></p>
+                <blockquote>
+                <p>gram就是"元"、"个"的意思，n-gram就是n个连续的词。
+                注意n-gram模型的n和条件的长度差1：trigram模型看前2个词，因为当前词 + 前2个词一共3个词。</p>
+                </blockquote>
+                <p>工业界一般采用是3-gram或4-gram。</p>
+                <blockquote>
+                <p>为什么不更大？因为n每加1，需要统计的组合数就乘以词表大小，数据根本不够。</p>
+                </blockquote>
+                <h3 id="35-手动算一遍">3.5 手动算一遍</h3>
+                <p>假设我们的预料库中只有下面5句话：</p>
+                <p>① 合上 一号 主变 开关</p>
+                <p>② 合上 二号 主变 开关</p>
+                <p>③ 拉开 一号 主变 开关</p>
+                <p>④ 一号 主变 开关 合上</p>
+                <p>⑤ 检查 一号 主变</p>
+                <h4 id="算bigram-math42：">算bigram $p(主变 | 一号)$：</h4>
+                <p>count(一号)=①②③④⑤中出现<code>一号</code>的次数=4（①③④⑤）</p>
+                <p>count(一号 主变) =<code>一号</code>后面紧跟<code>主变</code>的次数=4（①③④⑤）</p>
+                <div class="math-block">$$
+                p(主变 | 一号) = 4 / 4 = 1.0
+                $$</div>
+                <p>模型学到了：在这个领域里，<code>一号</code>后面必定跟<code>主变</code>。这就是领域语言模型的威力。</p>
+                <p>通用模型里<code>一号</code>后面可以是<code>线</code>、<code>楼</code>、<code>房间</code>，但在调度语料里概率高度集中。</p>
+                <h4 id="算-bigram-math43：">算 bigram $p(开关 | 主变)$：</h4>
+                <p>count(主变) =5（①②③④⑤各一次）</p>
+                <p>count(主变 开关) =4 （①②③④；⑤里<code>主变</code>在句尾）</p>
+                <div class="math-block">$$
+                p(开关 | 主变) = 4 / 5 = 0.8
+                $$</div>
+                <h4 id="算-trigram-math44：">算 trigram $p(开关 | 一号 \,主变)$：</h4>
+                <p>count(一号 主变) =4（①③④⑤）</p>
+                <p>count(一号 主变 开关)=3（①③④）</p>
+                <div class="math-block">$$
+                P(开关 | 一号 \, 主变) = 3 / 4 = 0.75
+                $$</div>
+                <p>这种数频次算比例的方法叫极大似然估计（MLE, Maximum Likelihood Estimation），它给出的是让训练语料出现概率最大的那组参数。</p>
+                <h3 id="36-句子的边界符">3.6 句子的边界符</h3>
+                <p>细心的话会发现两个漏洞：第一个词没有历史；模型不知道句子什么时候该结束。</p>
+                <p>解决办法是加两个特殊符号：<code>&lt;s&gt;</code>（句首）和 <code>&lt;/s&gt;</code>（句尾）。</p>
+                <p> &lt;s&gt;合上 一号 主变 开关&lt;/s&gt;</p>
+                <p>这样就变成了$P(合上|\text{&lt;s&gt;}) $，而$P(\text{&lt;s&gt;}| 主变 \, 开关)$让模型学会说到这里可以收尾了。</p>
+                <p>如果没有<code>&lt;/s&gt; </code>，模型会认为越短的句子概率越大（词少，连乘的项少），导致系统疯狂输出短句。</p>
+                </section><section class="post-section" id="四、稀疏性：n-gram最核心的麻烦"><h2 data-heading-id="四、稀疏性：n-gram最核心的麻烦">四、稀疏性：n-gram最核心的麻烦</h2>
+                <h3 id="41-零概率灾难">4.1 零概率灾难</h3>
+                <p>问题：训练语料里没见过的组合，MLE给出的概率是0。而0在连乘里是毁灭性的——整句话的概率直接归零，这条路径在解码时被彻底判死刑。</p>
+                <p>在上面那个迷你语料里，$P(主变 | 二号) = 1.0$，但$P(检查 | 二号) = 0$。如果真实场景里有人说<code>检查二号主变</code>，这句话的概率就是0，系统绝不会输出它。</p>
+                <p>这个问题有多严重？算一下量级：</p>
+                <p>中文字级建模，词表$ V \approx 8000$（常用汉字），可能的trigram组合数$=8000^3=5.12\times10^{11}\approx5000$亿</p>
+                <p>中文词级建模，词表$V\approx 100000$，可能的trigram组合数$=(10^5)^3=10^{15}=1000$万亿</p>
+                <p>而你的训练语料哪怕有100亿字，也只能覆盖其中极小一部分。绝大多数合法的组合，你一次都没见过。</p>
+                <p>这在自然语言里是本质性的，叫Zipf定律：少数词出现极其频繁，而绝大多数词出现极少，长尾永远数不完。电网术语正好全在长尾上。</p>
+                <h3 id="42-解决思路：平滑（smoothing）">4.2 解决思路：平滑（Smoothing）</h3>
+                <p>平滑=从见过的组合里抢一点概率质量，分给没见过的组合。</p>
+                <p>这样没见过的不再是0，而是一个很小的正数。整个n-gram的技术史，基本就是一部平滑算法进化史。</p>
+                <h3 id="43-加一平滑（laplace）：最简单，也最不能用">4.3 加一平滑（Laplace）：最简单，也最不能用</h3>
+                <p>给所有计数都加1：</p>
+                <div class="math-block">$$
+                P_{\text{add-1}}(w_i \mid w_{i-1}) = \frac{c(w_{i-1}, w_i) + 1}{c(w_{i-1}) + V}
+                $$</div>
+                <p>分母加V（词表大小）是为了保证所有概率加起来还是 1。</p>
+                <p>用我们的数据试试，$V = 8000$：</p>
+                <p>原本：  $P(开关 | 主变) = 4 / 5 = 0.8$</p>
+                <p>加一：  $P(开关 | 主变) = (4 + 1) / (5 + 8000) = 5 / 8005 = 0.000625$</p>
+                <p>0.8掉到了0.000625，缩水到原来的1/1280。</p>
+                <p>问题出在哪？词表V太大了。我们只有5个观测，却要分给8000个词各1 份，见过的那点证据被彻底淹没。</p>
+                <blockquote>
+                <p>结论：加一平滑只在教科书里讲，实际语言模型里从不使用。它的价值是让你理解平滑这个动作本身。</p>
+                </blockquote>
+                <h3 id="44-折扣-回退：实用平滑的骨架">4.4 折扣 + 回退：实用平滑的骨架</h3>
+                <p>现代平滑方法都基于两个动作：</p>
+                <p>动作一：折扣（Discounting） —— 从每个见过的计数里扣掉一个固定的量d（典型d=0.75），腾出概率质量。</p>
+                <p>动作二：分配 —— 两种流派</p>
+                <ul>
+                <li>回退（Backoff, Katz 1987）：如果trigram没见过，就退而使用bigram；bigram也没见过，退到unigram。高阶有数据就只用高阶，没有才降级。</li>
+                <li>插值（Interpolation, Jelinek-Mercer）：永远混合各阶，即使高阶有数据：</li>
+                </ul>
+                <div class="math-block">$$
+                P_{\text{interp}}(w_i \mid w_{i-2}, w_{i-1}) = \lambda_3 P(w_i \mid w_{i-2}, w_{i-1}) + \lambda_2 P(w_i \mid w_{i-1}) + \lambda_1 P(w_i)
+                $$</div>
+                <p>其中$\lambda_1+\lambda_2+\lambda_3=1$，在开发集上调出来。</p>
+                <p>实践中插值通常略优于回退，因为高阶估计即使有数据也常常不可靠（可能只出现过2次），掺一点低阶更稳。</p>
+                <h3 id="45-绝对折扣：完整手算一遍">4.5 绝对折扣：完整手算一遍</h3>
+                <p>这是Kneser-Ney的基础，值得完整算一次。公式：</p>
+                <div class="math-block">$$
+                P_{\text{AD}}(w \mid h) = \frac{\max(c(h,w) - d,\ 0)}{c(h)} + \lambda(h) \cdot P_{\text{lower}}(w)
+                $$</div>
+                <p>其中$\lambda(h) = \dfrac{d \cdot N_{1+}(h \cdot)}{c(h)}$，$N_{1+}(h\cdot)$表示历史h后面出现过多少种不同的词。</p>
+                <p>代入我们的语料，取h=主变，d=0.75：</p>
+                <p><code>主变</code>后面出现过什么：</p>
+                <pre><code>主变 → 开关      4 次   （①②③④）
+
+主变 → \&lt;/s&gt;      1 次   （⑤，句尾）
+
+─────────────────────────
+
+c(主变) = 5
+
+N₁₊(主变·) = 2        ← 两种不同的后继词</code></pre>
+                <p>折扣后的直接项：</p>
+                <pre><code>P(开关|主变) 的直接部分  = (4 − 0.75) / 5 = 3.25 / 5 = 0.65
+
+P(\&lt;/s&gt;|主变) 的直接部分  = (1 − 0.75) / 5 = 0.25 / 5 = 0.05
+
+                          ────────────────────────────
+
+                          直接项合计            = 0.70</code></pre>
+                <p>腾出来的概率质量：</p>
+                <pre><code>$\lambda$(主变) = 0.75 × 2 / 5 = 1.5 / 5 = 0.30
+
+验算：0.70 + 0.30 = 1.00  ✓</code></pre>
+                <p>这0.30会按低阶（unigram）分布，分给所有词——包括"主变"后面从没见过的"跳闸""过载""油温"等等。所以 P(跳闸 | 主变) 不再是 0，而是 0.30 × P_unigram(跳闸)。</p>
+                <p>为什么d取0.75？ 这不是拍脑袋。Church和Gale发现：在留出数据上，出现c次的n-gram的真实期望次数大约是$c-0.75$。也就是说，训练语料系统性地把每个计数高估了约0.75。现代实现（modified KN）会对c=1、c=2、c≥3分别用不同的d，因为低频项高估得更厉害。</p>
+                <h3 id="46-kneser-ney">4.6 Kneser-Ney</h3>
+                <p>Kneser-Ney 是当前的事实标准（SRILM、KenLM 默认就是它）。它在绝对折扣基础上改了一件事，但改得极其精妙。</p>
+                <p>先看它要解决的问题。 经典例子：</p>
+                <blockquote>
+                <p>句子：I can't see without my reading ______</p>
+                <p>正确答案是glasses。但假设训练语料里没见过reading glasses这个bigram，要回退到unigram。而 Francisco这个词的unigram 频次很高（因为San Francisco在语料里出现很多次），结果模型回退后选了Francisco。</p>
+                </blockquote>
+                <p>荒谬在哪？ Francisco虽然频次高，但它几乎只出现在San后面。它不是一个能出现在各种新上下文里的词。而glasses前面可以跟reading、sun、wine、broken……各种词。</p>
+                <h4 id="kneser-ney-的洞察：">Kneser-Ney 的洞察：</h4>
+                <blockquote>
+                <p>做回退时，低阶分布不该用「这个词出现了多少次」，而该用「这个词出现在多少种不同的上下文里」。</p>
+                </blockquote>
+                <p>形式上，把unigram的$P(w) = \dfrac{c(w)}{\sum c}$换成续接概率（continuation probability）：</p>
+                <div class="math-block">$$
+                P_{\text{cont}}(w) = \frac{N_{1+}(\cdot, w)}{\sum_{w'} N_{1+}(\cdot, w')}
+                $$</div>
+                <p>分子 $N_{1+}(\cdot w)$ = 有多少种不同的词曾经出现在 w 前面。</p>
+                <p>count(Francisco) = 1000        但  N₁₊(· Francisco) = 1     （只有 San）</p>
+                <p>count(glasses)   = 300         但  N₁₊(· glasses)   = 150   （各种词）</p>
+                <p>按频次：Francisco 赢         ← 错</p>
+                <p>按续接：glasses 大幅胜出      ← 对</p>
+                <p>电网场景的直接对应：</p>
+                <p><img src="../assets/11412/8fe00055-92da-4ce5-b307-09346528986b.png" alt="" loading="lazy" decoding="async"></p>
+                </section><section class="post-section" id="五、怎么衡量一个语言模型的好坏：困惑度"><h2 data-heading-id="五、怎么衡量一个语言模型的好坏：困惑度">五、怎么衡量一个语言模型的好坏：困惑度</h2>
+                <h3 id="51-定义">5.1 定义</h3>
+                <p>困惑度（Perplexity, PPL） 是语言模型最常用的内部指标：</p>
+                <div class="math-block">$$
+                \text{PPL}(W) = P(w_1, \ldots, w_N)^{-\frac{1}{N}} = \exp\left(-\frac{1}{N}\sum_{i=1}^{N} \ln P(w_i \mid w_1^{i-1})\right)
+                $$</div>
+                <p>拆解这个式子：</p>
+                <ol>
+                <li>$\sum \ln P(w_i \mid \cdot)$ —— 模型对测试集里每个词的对数概率求和</li>
+                <li>$-\frac{1}{N} \sum$ —— 除以词数取平均、取负，得到平均每词的交叉熵（自然对数底下）</li>
+                <li>$\exp(\cdot)$ —— 指数还原</li>
+                </ol>
+                <p>注意PPL是越小越好（负号的作用）。</p>
+                <h3 id="52-直觉：平均分支因子">5.2 直觉：平均分支因子</h3>
+                <p>PPL最好的理解方式是：模型在预测每个词时，平均觉得自己在多少个等可能的选项里挑。</p>
+                <p>PPL = 1：完全确定，每次都知道下一个词是什么</p>
+                <p>PPL = 10：每一步像是在10个词里随机挑</p>
+                <p>PPL = 100：每一步像是在100个词里随机挑，很迷茫</p>
+                <p>PPL = 8000：等于完全不会（词表8000的均匀分布）</p>
+                <blockquote>
+                <p>验算一下：如果模型对每个词都输出均匀分布$P = 1/V$，那么$ PPL = (1/V)^(−1) = V$。所以PPL的上界就是词表大小，任何有用的模型都应该远小于V。</p>
+                </blockquote>
+                <h3 id="53-电网场景的典型数字">5.3 电网场景的典型数字</h3>
+                <p>通用中文语言模型，在通用测试集上            $PPL \approx 100 \sim 200$</p>
+                <p>通用中文语言模型，直接用在调度通话上     $PPL ≈ 300 \sim 800$   ← 领域不匹配，模型很懵</p>
+                <p>用调度语料训练 / 与通用模型插值后            $PPL ≈ 50 \sim 100 $     ← 这就是领域自适应的收益</p>
+                <p>这也是为什么领域语言模型值得做：只用纯文本，不用一秒音频，PPL能降一大截。</p>
+                <h3 id="54-一个必须知道的陷阱">5.4 一个必须知道的陷阱</h3>
+                <p>PPL下降不必然带来WER下降。</p>
+                <p>原因：PPL衡量的是模型对文本的预测能力，而 WER 衡量的是识别对不对。两者相关但不等价：</p>
+                <ul>
+                <li>PPL对所有词一视同仁，但识别错一个虚词（"的""了"）和错一个线路名，代价天差地别</li>
+                <li>PPL完全不考虑声学混淆性，模型把概率质量分给了一个发音上根本不可能的词，PPL看不出来</li>
+                <li>PPL依赖词表和分词方式，不同词表的PPL不可比较</li>
+                </ul>
+                <p>实践规则：用 PPL做快速筛选（它便宜、秒级出结果），但最终决策必须看WER。 经验上PPL相对下降 10%左右，才有可能看到WER有可测量的改善。</p>
+                </section><section class="post-section" id="六、工程形态：n-gram-在真实系统里长什么样"><h2 data-heading-id="六、工程形态：n-gram-在真实系统里长什么样">六、工程形态：n-gram 在真实系统里长什么样</h2>
+                <h3 id="61-arpa-文件格式">6.1 ARPA 文件格式</h3>
+                <p>训练好的n-gram模型存成ARPA格式的文本文件，这是几十年来的通用标准：</p>
+                <pre><code class="language-shellscript">\data\
+ngram 1=5842
+ngram 2=98341
+ngram 3=412093
+\1-grams:
+-1.2041     主变        -0.3010
+-1.5051     开关        -0.2218
+-2.8451     跳闸        -0.1761
+    ↑        ↑            ↑
+log₁₀概率   词本身      回退权重(log₁₀)
+
+\2-grams:
+-0.0969     主变 开关    -0.1234
+-1.7324     主变 跳闸    -0.0891
+
+\3-grams:
+-0.1249     一号 主变 开关
+             ↑ 最高阶没有回退权重
+\end\</code></pre>
+                <p>三件事要注意：</p>
+                <ol>
+                <li>用log₁₀而不是ln——纯历史原因，工具链约定。-1.2041意味着$P = 10^{-1.2041} = 0.0625$。</li>
+                <li>第三列的回退权重就是4.5节里的$\lambda(h)$，预先算好存着，解码时直接查。</li>
+                <li>最高阶没有回退权重，因为不会再往上退了。</li>
+                </ol>
+                <h3 id="62-常用工具">6.2 常用工具</h3>
+                <p><img src="../assets/11412/766d91da-d5e0-41f0-8c1b-ae7418c5ceba.png" alt="" loading="lazy" decoding="async"></p>
+                <p>KenLM训练一个3-gram的命令简单到这个程度：</p>
+                <pre><code class="language-python"># 语料：一行一句，词之间空格分隔（中文需先分词，或做成字级）
+lmplz -o 3 --prune 0 0 3 &lt; corpus.txt &gt; lm.arpa
+
+#   -o 3        三元模型
+#   --prune     各阶的剪枝阈值（下面讲）</code></pre>
+                <h3 id="63-剪枝：模型太大了怎么办">6.3 剪枝：模型太大了怎么办</h3>
+                <p>一个在几十亿字上训练的3-gram，ARPA文件可能有几十GB，装不进解码器。</p>
+                <p>熵剪枝（Entropy Pruning, Stolcke 1998）：逐条检查每个 n-gram，如果删掉它、改用回退路径，导致的模型相对熵变化小于阈值$\theta$，就删掉。</p>
+                <p>$θ = 1e-9$   保守，模型仍然很大</p>
+                <p>$θ = 1e-8 $  常用</p>
+                <p>$θ = 1e-7 $  激进，模型小很多，PPL明显上升</p>
+                <p>这是一个纯粹的工程权衡：解码图大小 ↔ 识别精度 ↔ 内存占用。生产系统通常剪到ARPA文件1~3GB，编译成解码图后几个GB。</p>
+                <h3 id="64-领域自适应：插值">6.4 领域自适应：插值</h3>
+                <p>这是电网最该立刻做的事，成本极低。</p>
+                <p>你有两份语料：</p>
+                <ul>
+                <li>通用中文语料（几百亿字，覆盖广但不懂电网）</li>
+                <li>调度领域语料（也许几百万字，很懂电网但太少）</li>
+                </ul>
+                <p>直接用领域语料单独训模型会过拟合——没见过的日常表达全变成0。直接用通用模型又不懂术语。</p>
+                <h4 id="解法：线性插值。">解法：线性插值。</h4>
+                <div class="math-block">$$
+                P_{\text{mix}}(w \mid h) = \lambda \cdot P_{\text{domain}}(w \mid h) + (1 - \lambda) \cdot P_{\text{general}}(w \mid h)
+                $$</div>
+                <p>$\lambda$在领域开发集上调，让PPL最小。典型$ λ = 0.3 \sim 0.7$。</p>
+                <p>工具里一条命令就能做（SRILM）：</p>
+                <pre><code class="language-python">ngram -lm general.arpa -mix-lm domain.arpa -lambda 0.5 \
+      -write-lm mixed.arpa</code></pre>
+                <p>电网可用的纯文本语料来源（这些你们本来就有）：</p>
+                <p><img src="../assets/11412/c80f6a50-e12d-4a2f-b1ac-c8b7ed78330a.png" alt="" loading="lazy" decoding="async"></p>
+                <blockquote>
+                <p>注意：书面语料（规程、台账）和口语（通话）风格差异很大。规程里写"合上1号主变220kV侧断路器"，电话里可能说"把一号主变高压侧合上"。所以历史通话转写的价值远高于书面文档，哪怕量小。实践中可以给它们分别训模型再三方插值。</p>
+                </blockquote></section>
+                </div>
+
+                <div data-component="post-navigation"></div>
+            </article>
+        </div>
+
+        <div data-include="../partials/sidebar-post.html"></div>
+    </main>
+
+    <div data-include="../partials/footer.html"></div>
+    </div><!-- end page-container -->
+
+    <script src="../script.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>语音识别解码器和WFST | 慢变量</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="icon" href="../icons/snail-tab.svg" type="image/svg+xml" sizes="any">
+
+    <script type="application/json" id="post-metadata">
+        {
+            "id": "11417",
+            "slug": "asr-decoder-wfst",
+            "title": "语音识别解码器和WFST",
+            "createdAt": "2026-09-17",
+            "day": "17",
+            "month": "Sep",
+            "categories": [
+                "人工智能"
+            ],
+            "tags": [
+                "语音识别"
+            ],
+            "summary": [],
+            "link": "posts/asr-decoder-wfst.html"
+        }
+    </script>
+
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$'], ['\[', '\]']],
+                processEscapes: true,
+                processEnvironments: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" id="MathJax-script"
+        integrity="sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei"
+        crossorigin="anonymous" async></script>
+</head>
+
+<body>
+    <div class="page-container">
+        <div data-include="../partials/navbar.html"></div>
+
+    <main class="main-content">
+        <div class="wrapper">
+            <article class="post">
+                <div data-component="post-header"
+                     data-day="17"
+                     data-month="Sep"
+                     data-year="2026"
+                     data-title="语音识别解码器和WFST"
+                     data-link=""
+                     data-meta="&lt;span class=&quot;meta-item meta-categories&quot;&gt;分类：&lt;a href=&quot;#&quot;&gt;人工智能&lt;/a&gt;&lt;/span&gt;&lt;span class=&quot;meta-divider&quot;&gt;|&lt;/span&gt;&lt;span class=&quot;meta-item meta-tags&quot;&gt;标签：&lt;a href=&quot;#&quot;&gt;语音识别&lt;/a&gt;&lt;/span&gt;"
+                     data-heading="h1"
+                     data-meta-class="post-meta"
+                     data-title-class="post-title"></div>
+
+                <div class="post-content single-post-content">
+                <p>假设我们完全不懂ASR，要我们从零开始设计一个ASR系统，我们大概会想到：</p>
+                <ol>
+                <li>第一步：听录音，判断每个时刻发的是什么音。这一步的输出是一串音</li>
+                <li>第二步：查字典，把这串音拼成汉字。这一步的输出是一句话</li>
+                </ol>
+                <p>这个想法非常的自然，而且几十年来无数人这么试过，但是都失败了，为什么呢？</p>
+                <section class="post-section" id="失败现场"><h2 data-heading-id="失败现场">失败现场</h2>
+                <p>假设我们调度员说了一句话<code>合上一号主变开关</code>，系统第一步（声学部分）听完录音，输出了这样一串拼音</p>
+                <pre><code class="language-shellscript">h e sh ang  y i h ao zh u b i an k ai g uan</code></pre>
+                <p>现在进入第二步，查字典把音拼成文字。问题立刻来了</p>
+                <table>
+                <thead>
+                <tr>
+                <th>这段音</th>
+                <th>可能是那些词</th>
+                <th>说明</th>
+                </tr>
+                </thead>
+                <tbody><tr>
+                <td>h e sh ang</td>
+                <td>合上、河上、和尚、何尚</td>
+                <td>全部都读he shang</td>
+                </tr>
+                <tr>
+                <td>y i h ao</td>
+                <td>一号、衣号、医好</td>
+                <td>全部都读yi hao</td>
+                </tr>
+                <tr>
+                <td>zh u b i an</td>
+                <td>主变、主编、竹编</td>
+                <td>全部都读zhu bian</td>
+                </tr>
+                <tr>
+                <td>k ai g uan</td>
+                <td>开关、开馆、开罐</td>
+                <td>全部都读kai guan</td>
+                </tr>
+                </tbody></table>
+                <!-- more -->
+                
+                
+                
+                <p>把这些排列组合一下，可能的组合就有$4 \times 3 \times 3 \times 3 = 108$种可能的句子。其中包括：</p>
+                <ul>
+                <li>合上一号主变开关 这种对的输出</li>
+                <li>和尚一号主变开关 这种错的离谱但是发音完全一样的</li>
+                <li>河上医好主编开馆 这种非常近似的，但是不知道在说什么的</li>
+                </ul>
+                <p>关键的的问题是：声学部分（听声音的那一步）永远无法在<code>合上</code>和<code>和尚</code>之间做出选择，因为他们的物理的声音是一模一样的。这不是模型本身的问题，而是这些信息本身就不在声音里面</p>
+                <p>那么，信息在哪里？答案是在语境里面。我们之所以知道是<code>合上</code>，是因为我们知道：</p>
+                <ul>
+                <li>he shang 后面跟着开关，合上开关是一个常用的固定搭配</li>
+                <li>相反，和尚一号主变不是一句人话</li>
+                </ul>
+                <p>这些在人看来很自然就知道的信息，在声学部分里面没有，所以我们才需要n-gram这种语言模型来学习。现在我们知道了，ASR模型必须包括两个模型：</p>
+                <ul>
+                <li>声学模型：负责将声音转成音元，然后查词典，组合出一个候选的答案</li>
+                <li>语言模型：负责判断声学模型给出的那句话是不是人话？</li>
+                </ul>
+                </section><section class="post-section" id="声学模型和语言模型能不能分开建模？"><h2 data-heading-id="声学模型和语言模型能不能分开建模？">声学模型和语言模型能不能分开建模？</h2>
+                <p>答案是不能。假设我们可以分成两部分，第一步声学模型先根据录音<code>h e sh ang y i h ao zh u b i an k ai g uan</code>  给出一个答案，比如说：<code>和尚 一号 主变 开馆</code>。然后第二步才是语言模型，它拿到第一步声学模型给出的答案，只能判断这段话是不是人话，但它没法改。因为正确答案在第一步输出结果的时候就被扔掉了，第二步根本看不到它。</p>
+                <blockquote>
+                <p>这是一个贯穿ASR任务的现象，假设叫它早期决策的不可挽回性（一旦在某一步把正确答案裁剪掉了，后面再强的模块也救不回来）
+                后面提到的级联式语音分离的错误传播，热词为什么会失败，都是同一个道理</p>
+                </blockquote>
+                <p>所以，ASR种正确的做法是：</p>
+                <blockquote>
+                <p>声学判断和语言判断必须再同一次搜索（解码）里同时进行，不能分成两步。
+                声学分数和语言分数在每一步都加在一起，一起决定这条路要不要留。</p>
+                </blockquote>
+                </section><section class="post-section" id="搜索空间"><h2 data-heading-id="搜索空间">搜索空间</h2>
+                <p>好，既然我们觉得结合声学模型和语言模型一起搜索可能的句子，找出总分最高的那句。</p>
+                <p>那到底有多少种可能的句子？算一下</p>
+                <blockquote>
+                <p>假设词表有8000个词，假设要搜的句子有10个词，那么所有可能的10个词的句子的个数为：
+                $8000^{10}=1.07\times 10^{39}$这个数有多大？
+                作为对比：可观测的宇宙的原子数大约是$10^{80}$，地球上的沙粒数大约是$10^{19}$也就是说，我们要搜的候选句子的数量，是地球全部沙子个数的一万亿亿倍</p>
+                </blockquote>
+                <p>所以我们不可能枚举每个句子。必须要有一种结构，能把这$10^{39}$种可能减少到一个可控的范围。</p>
+                </section><section class="post-section" id="asr的详细过程"><h2 data-heading-id="asr的详细过程">ASR的详细过程</h2>
+                <p>还有一个麻烦。之前我们为了讲清楚，假设声学部分输出的是拼音，但实际上不是，实际的链条如下所示：</p>
+                <figure>
+                  <img src="../assets/11417/cb08cbc4-b206-42a4-8aa6-93b79b0fdebf.png" alt="" width="60%" loading="lazy" decoding="async">
+                </figure>
+                
+                <p>中间有四个红色的问号，每个问好都是一次翻译，把下一层的符号串，翻译成上一层的符号串。而且每次翻译都不是一对一的</p>
+                <ul>
+                <li>一个词对应好几个音素（合上对应四个音素： h e sh ang）</li>
+                <li>一个音素对应好几个senone（每个音素占三个状态）</li>
+                <li>一个senone对应好几帧（说的慢的时候，一个状态可能持续8帧）</li>
+                </ul>
+                <p>所以我们需要一种能表示多个层级之间，一对多翻译关系的同意结构，而且这些翻译要能拼接起来。</p>
+                <p>总结一下，一个ASR的过程我们需要遵循三个要求：</p>
+                <table>
+                <thead>
+                <tr>
+                <th>#</th>
+                <th>要求</th>
+                <th>说明</th>
+                </tr>
+                </thead>
+                <tbody><tr>
+                <td>1</td>
+                <td>联合搜索</td>
+                <td>声学分数和语言分数必须在同一次搜索里面逐步累加，不能分成两步</td>
+                </tr>
+                <tr>
+                <td>2</td>
+                <td>空间折叠</td>
+                <td>$10^{39}$种句子必须折叠进一个可控大小的结构</td>
+                </tr>
+                <tr>
+                <td>3</td>
+                <td>跨层翻译</td>
+                <td>要能表示帧-&gt;senone-&gt;三音素-&gt;音素-&gt;词-&gt;句的一对多翻译，并且能拼接</td>
+                </tr>
+                </tbody></table>
+                </section><section class="post-section" id="2-wfst"><h2 data-heading-id="2-wfst">2. WFST</h2>
+                <p>WSFT就是为了满足上面的三个要求而造出来的东西</p>
+                <h3 id="21-怎么把海量的候选句子折叠起来">2.1 怎么把海量的候选句子折叠起来</h3>
+                <p>观察到一个事实：很多句子是共享开头的，也共享结尾的。比如下面这三句话</p>
+                <ul>
+                <li>合上 一号 主变 开关</li>
+                <li>合上 二号 主变 刀闸</li>
+                <li>合上 二号 主变 开关</li>
+                </ul>
+                <p>如果每个句子都写出来，要写3x4=12个词。但是如果画到一张图中</p>
+                <p><img src="../assets/11417/d048b744-94de-48bd-be5d-1162f522bd78.png" alt="" loading="lazy" decoding="async"></p>
+                <p>现在只需要7个不同的圆圈（合上、一号、二号、主变、开关、刀闸、开始+结束）就可以表示四句话。这就是折叠。关键在于：共享的部分只存一份</p>
+                <p>把这个想法推到极致：如果把8000个词、所有可能的搭配都画成这种岔路图，句子的数量是指数增长的，但是图的大小是线性增长的，$10^{39}$种句子，可以塞进一个只有几千万个圆圈的图中。</p>
+                <p>这就是我们要的结构的骨架：一张图。</p>
+                <p>术语：</p>
+                <ul>
+                <li>图中的格子叫做状态（state），也叫节点，画成圆圈</li>
+                <li>连接状态的箭头叫做边（arc)，也叫转移(transition)</li>
+                <li>有一个特殊的状态叫起始状态（initial state），所有路径从他开始</li>
+                <li>有一些状态叫做终止状态（final state)，路径走到这里才算一句完整的话结束。画成双圈</li>
+                </ul>
+                <p>一条从起始状态走到终止状态的路线，就叫一条路径。一条路径就是一个候选答案</p>
+                <blockquote>
+                <p>记住这个换算，它是后面所有内容的基础
+                候选句子 &lt;----&gt; 图上的一条路径
+                找最好的句子 &lt;-----&gt; 在图上找一条最好的路径</p>
+                </blockquote>
+                <p>语音识别的解码，就是图论里面的最短路径问题，不是计算，而是搜索问题</p>
+                <h3 id="22-在asr中，顶点是什么，边是什么">2.2 在ASR中，顶点是什么，边是什么</h3>
+                <p>上面的图中将词写在了顶点上，在ASR中是放在边上的，而不是顶点上。</p>
+                <p>为什么？</p>
+                <p>同一个状态可能被不同的词到达。比如主变这个词后面既可以接开关，也可以接刀闸，但主变这个词本身，是从上一个状态走到下一个状态的动作。把符号理解成动作而不是位置，后面所有的操作都会简单得多。所以：</p>
+                <blockquote>
+                <p>边上带符号，走一条边，等于消耗或者产生一个符号</p>
+                </blockquote>
+                <p><img src="../assets/11417/edfcf66f-efc4-46c8-a766-1a9d41ff0b11.png" alt="" loading="lazy" decoding="async"></p>
+                <p>到这一步，我们就得到了FSA（Finite State Acceptor，有限状态接收机）</p>
+                <div class="math-block">$$
+                \text{FSA}=\text{状态}+{边}+{边上的一个符号}+{起始状态}+{终止状态}
+                $$</div>
+                <p>它能回答一个问题，给我一串符号，我可以判断这串符号是不是这张图能走出来的？如果能走出来就叫接受，走不出来就叫拒绝</p>
+                <h3 id="23-怎么翻译">2.3 怎么翻译</h3>
+                <p>回顾第三个要求说，图中要能表示词-&gt;音素这种跨层的翻译。</p>
+                <p>FSA只能判断一串符号合不合法，怎么做翻译？</p>
+                <p>答案是边上不止放一个符号，而是放两个符号$a:b$，冒号左边的是输入，冒号右边的表示输出，表示a翻译成b。例如</p>
+                <p><img src="../assets/11417/ee906b89-19db-4891-bbe0-ca6a5aea90f5.png" alt="" loading="lazy" decoding="async"></p>
+                <p>这条边的读法是：当我看到输入符号<code>h</code>时，我走这条边，就会吐出输出符号<code>合上</code></p>
+                <p>于是整条路径就变成了一次翻译：沿着路径走，把所有的输入符号串起来，就是输入串；把所有的输出符号串起来，就是输出串。这张图就定义了输入串到输出串的对应关系。</p>
+                <p>这个东西有个正式的名字：FST（Finite State Transducer，有限状态转换机）</p>
+                <blockquote>
+                <p>FST = FSA + 每条边上多一个输出符号
+                Transducer就是转换器的意思，它的工作是把一串符号转换成另一串符号</p>
+                </blockquote>
+                <p>一张FST，就是一本词典，只不过这本词典不是用列表写的，是用地图写的。</p>
+                <p>普通词典写：<code>合上</code> ---- <code>h e sh ang</code></p>
+                <p>FST写的是：从起点出发，第一步走<code>h</code>，第二步走<code>e</code>，第三步走<code>sh</code>，第四步走<code>ang</code>，你就到终点了，一路上我会告诉你这条路对应的词是<code>合上</code></p>
+                <p>为什么要写成地图？因为地图可以共享，主变和主接线都以<code>zh u</code>开头，地图里这两步只画一次，列表做不到这一点</p>
+                <p>还有个问题：合上不是对应的是h e sh ang四个因素？为什么只有h:合上这条边，其他的三个因素这么办？</p>
+                <p>答案是用四条边表示，但是只有第一条边是非空输出合上，其他三条边的输出用一个表示空输出的符号$\epsilon$表示</p>
+                <p><img src="../assets/11417/cb56c266-69d7-4b46-b735-46b3e8dc0f2c.png" alt="" loading="lazy" decoding="async"></p>
+                <p>沿着这条路径走：</p>
+                <ul>
+                <li>输入串收集到：<code>h</code> <code>e</code> <code>sh</code> <code>ang</code></li>
+                <li>输出串收集到：<code>合上</code> $\epsilon$ $\epsilon$ $\epsilon$</li>
+                </ul>
+                <p>于是这条路径表达的就是：输入h e sh ang，输出合上，1对4的翻译就这样用1对1的边表示出来了</p>
+                <p>$\epsilon$的准确含义：</p>
+                <ul>
+                <li>出现在输出位置：走这条边，不产生任何输出符号</li>
+                <li>出现在输入位置：走这条边，不消耗任何输入符号（也就是可以白走，不用等新的输入来）</li>
+                </ul>
+                <p>输入位置的$\epsilon$非常重要，它意味着解码时在同一个时刻可以连续跳好几步。后面n-gram的回退边就是输入位置的$\epsilon$边。</p>
+                <p>还有另一个问题？为什么词标签放在第一个，而不是最后一个边上？</p>
+                <p>这是纯工程选择问题，叫早输出（early output）。放在第一个边上，解码器一走到这个词的第一个音素，就知道现在走在合上这个词，可以立刻去问语言模型要分数。如果放在最后一条边，要等四个音素全走完才知道是哪个词，前面三步就白白没有语言模型的分数的约束，剪枝会剪错（能不能尽早知道自己在走哪个词，直接决定了剪枝会不会把正确答案扔掉）</p>
+                <h3 id="24-怎么打分？">2.4 怎么打分？</h3>
+                <p>第一个要求说，声学分数和语言分数要一起累加</p>
+                <p>那分数放在哪里？依旧是放在边上，每条边再挂一个数字，叫做权重</p>
+                <p>写法是：输入：输出 / 权重</p>
+                <p><img src="../assets/11417/468afa7f-a61b-4f68-b5ab-008595b5d91e.png" alt="" loading="lazy" decoding="async"></p>
+                <p>读法是：看到输入<code>h</code>，走这条边，会吐出<code>合上</code>，并付出<code>2.3</code>的代价</p>
+                <p>一条路径的总权重=路上的所有边的权重加起来</p>
+                <p>到这里，我们就得到了WFST（Weighted Finite State Transducer，加权有限状态转换机）。它是一张图，图上每条边上写着 <code>输入符号：输出符号/权重</code></p></section>
+                </div>
+
+                <div data-component="post-navigation"></div>
+            </article>
+        </div>
+
+        <div data-include="../partials/sidebar-post.html"></div>
+    </main>
+
+    <div data-include="../partials/footer.html"></div>
+    </div><!-- end page-container -->
+
+    <script src="../script.js"></script>
+</body>
+
+</html>

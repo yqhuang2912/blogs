@@ -1,7 +1,379 @@
 {
-  "generatedAt": "2026-12-05T19:22:04.816Z",
-  "postCount": 21,
+  "generatedAt": "2026-12-06T06:25:44.606Z",
+  "postCount": 34,
   "posts": [
+    {
+      "id": "11419",
+      "slug": "llm-training-env-setup",
+      "title": "LLM训练基础环境搭建",
+      "createdAt": "2026-10-19",
+      "day": "19",
+      "month": "Oct",
+      "categories": [
+        "工程实践"
+      ],
+      "tags": [
+        "大模型"
+      ],
+      "summary": [
+        {
+          "type": "p",
+          "html": "基础镜像\n                runpod/pytorch:1.4.0-cu1281-torch280-ubuntu2404"
+        },
+        {
+          "type": "pre",
+          "html": "<pre><code class=\"language-shell\">curl -LsSf https://astral.sh/uv/install.sh | sh\nsource ~/.local/bin/env      # 或者重开一个 shell\nuv --version\n\nuv init --python 3.12 --name diffusion\nuv pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128\n\nuv pip install --upgrade --no-deps \"tokenizers&gt;=0.22.0,&lt;=0.23.0\" trl==0.22.2\nuv pip install transformers==5.5.0\nuv pip install --no-build-isolation flash-linear-attention causal_conv1d==1.6.0\nuv pip install --no-deps \"apache-tvm-ffi==0.1.9\" \"tilelang==0.1.8\"\nuv pip install --no-deps --upgrade \"torchao&gt;=0.16.0\"\n\n\n\n# https://github.com/Dao-AILab/flash-attention/releases/tag/v2.8.3\nwget https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl\n\nuv pip install flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl</code></pre>"
+        }
+      ],
+      "link": "posts/llm-training-env-setup.html",
+      "metaText": "2026-10-19 | 分类：工程实践 | 标签：大模型"
+    },
+    {
+      "id": "11415",
+      "slug": "asr-external-lm-fusion",
+      "title": "语音识别外部语言模型解码融合方式",
+      "createdAt": "2026-09-19",
+      "day": "19",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别",
+        "语言模型"
+      ],
+      "summary": [
+        {
+          "type": "p",
+          "html": "前面我们介绍了完整的语音识别算法包括特征提取、声学模型、语言模型和解码，其中语言模型负责计算词序列$W=\\{w_1,\\cdots,w_n\\}$的概率估计$P(W)$。并且语言模型在识别过程中可以帮助引导和限制备选词假设之间的搜索结果。"
+        },
+        {
+          "type": "p",
+          "html": "语言模型是通过学习大量文本数据来预测或生成语言内容的模型。语言模型的核心目标是学习词语或字符序列的分布，以便在给定上下文的情况下，预测下一词的可能性，或生成合理的句子和段落。"
+        },
+        {
+          "type": "p",
+          "html": "前面也介绍了，语言模型大致可以分为两大类："
+        },
+        {
+          "type": "ul",
+          "html": "<ul><li>基于统计的语言模型，如N-gram；</li>\n                <li>基于神经网络的语言模型，如RNN, Transformer等；</li></ul>"
+        }
+      ],
+      "link": "posts/asr-external-lm-fusion.html",
+      "metaText": "2026-09-19 | 分类：人工智能 | 标签：语音识别,语言模型"
+    },
+    {
+      "id": "11414",
+      "slug": "asr-hotword",
+      "title": "语音识别热词技术的原理剖析与工程实践",
+      "createdAt": "2026-09-19",
+      "day": "19",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别",
+        "热词"
+      ],
+      "summary": [],
+      "link": "posts/asr-hotword.html",
+      "metaText": "2026-09-19 | 分类：人工智能 | 标签：语音识别,热词"
+    },
+    {
+      "id": "11418",
+      "slug": "asr-language-model",
+      "title": "语音识别中的语言模型",
+      "createdAt": "2026-09-19",
+      "day": "19",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别",
+        "语言模型"
+      ],
+      "summary": [
+        {
+          "type": "h2",
+          "html": "语言模型"
+        },
+        {
+          "type": "p",
+          "html": "前面<a href=\"https://ugreen-89f1.tail872804.ts.net/?note=4ab427e7-5589-40d7-b6fd-92ab417ceb35\">语音识别模型简介</a>中我们提到了语言模型，这里我们进一步深入的研究一下。语言模型就是一个函数，输入一串文字$W=\\{w_1,w_2,\\cdots,w_n\\}$，输出一个概率$P(W) = P(w_1, w_2, \\ldots, w_n)$，表示这串文字是正常人类语言的一句话的概率。"
+        },
+        {
+          "type": "p",
+          "html": "假设我们调度员说了一句话：<code>合上一号主变开关</code>"
+        },
+        {
+          "type": "figure",
+          "html": "<figure><img src=\"../assets/11418/c06a9af6-28db-4281-9506-d0e811c3d832.png\" alt=\"image.png\" width=\"45%\" loading=\"lazy\" decoding=\"async\"></figure>"
+        },
+        {
+          "type": "p",
+          "html": "声学可能给出下面这些可能的组合："
+        },
+        {
+          "type": "blockquote",
+          "html": "<blockquote><p>（1）合上一号主变开关</p>\n                <p>（2）和尚一号主变开关</p></blockquote>"
+        }
+      ],
+      "link": "posts/asr-language-model.html",
+      "metaText": "2026-09-19 | 分类：人工智能 | 标签：语音识别,语言模型"
+    },
+    {
+      "id": "11416",
+      "slug": "overlapped-speech-separation",
+      "title": "复杂场景下的重叠语音分离与识别技术",
+      "createdAt": "2026-09-19",
+      "day": "19",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别"
+      ],
+      "summary": [
+        {
+          "type": "p",
+          "html": "在真实的会议或电话沟通场景中，多人说话重叠（即鸡尾酒会问题）是导致识别率骤降的主要瓶颈。传统的单声道语音识别系统在处理此类信号时往往束手无策。"
+        },
+        {
+          "type": "h2",
+          "html": "一些基本概念"
+        }
+      ],
+      "link": "posts/overlapped-speech-separation.html",
+      "metaText": "2026-09-19 | 分类：人工智能 | 标签：语音识别"
+    },
+    {
+      "id": "11417",
+      "slug": "asr-decoder-wfst",
+      "title": "语音识别解码器和WFST",
+      "createdAt": "2026-09-17",
+      "day": "17",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别"
+      ],
+      "summary": [
+        {
+          "type": "p",
+          "html": "假设我们完全不懂ASR，要我们从零开始设计一个ASR系统，我们大概会想到："
+        },
+        {
+          "type": "ol",
+          "html": "<ol><li>第一步：听录音，判断每个时刻发的是什么音。这一步的输出是一串音</li>\n                <li>第二步：查字典，把这串音拼成汉字。这一步的输出是一句话</li></ol>"
+        },
+        {
+          "type": "p",
+          "html": "这个想法非常的自然，而且几十年来无数人这么试过，但是都失败了，为什么呢？"
+        },
+        {
+          "type": "h2",
+          "html": "失败现场"
+        },
+        {
+          "type": "p",
+          "html": "假设我们调度员说了一句话<code>合上一号主变开关</code>，系统第一步（声学部分）听完录音，输出了这样一串拼音"
+        },
+        {
+          "type": "p",
+          "html": "<code class=\"language-shellscript\">h e sh ang  y i h ao zh u b i an k ai g uan</code></pre>\n                <p>现在进入第二步，查字典把音拼成文字。问题立刻来了"
+        },
+        {
+          "type": "table",
+          "html": "<table><thead>\n                <tr>\n                <th>这段音</th>\n                <th>可能是那些词</th>\n                <th>说明</th>\n                </tr>\n                </thead>\n                <tbody><tr>\n                <td>h e sh ang</td>\n                <td>合上、河上、和尚、何尚</td>\n                <td>全部都读he shang</td>\n                </tr>\n                <tr>\n                <td>y i h ao</td>\n                <td>一号、衣号、医好</td>\n                <td>全部都读yi hao</td>\n                </tr>\n                <tr>\n                <td>zh u b i an</td>\n                <td>主变、主编、竹编</td>\n                <td>全部都读zhu bian</td>\n                </tr>\n                <tr>\n                <td>k ai g uan</td>\n                <td>开关、开馆、开罐</td>\n                <td>全部都读kai guan</td>\n                </tr>\n                </tbody></table>"
+        }
+      ],
+      "link": "posts/asr-decoder-wfst.html",
+      "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别"
+    },
+    {
+      "id": "11411",
+      "slug": "asr-intro",
+      "title": "语音识别简介",
+      "createdAt": "2026-09-17",
+      "day": "17",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别"
+      ],
+      "summary": [
+        {
+          "type": "p",
+          "html": "语音识别（Automatic Speech Recognition, ASR），就是将一段语音转成一串对应的文本的过程，本质上是一个从语音到文字的翻译过程。"
+        },
+        {
+          "type": "h2",
+          "html": "从空气振动到数字"
+        },
+        {
+          "type": "p",
+          "html": "我们说话时，声带振动带动空气，形成疏密变化的的压力波。麦克风把这个压力的变化转成电压变化，这是模拟信号，是连续的。计算机存不了连续的东西，所以要采样：每隔一小段时间量一次电压，记成一个数。语音识别的行业标准采样率为$16\\text{kHz}$，相当于每秒测量记录$16000$个整数。"
+        },
+        {
+          "type": "ul",
+          "html": "<ul><li><strong>为什么是16000？</strong> 奈奎斯特采样定理：要无失真的还原频率为$f$的信号，采样率至少要$2f$。人说话的有效信息基本在$8\\text{kHz}$以下，所以$16\\text{kHz}$就够用了。</li>\n                <li><strong>电话为什么是8kHz？</strong> 因为传统打电话带宽只到$0.3 \\sim 3.4\\text{kHz}$。这就是为什么客服录音识别率天然低于会议录音，因为高频信息在传输时就丢了，<code>s</code>和<code>sh</code>，<code>f</code>和<code>h</code>这类区别靠高频，丢了就不分清了。</li></ul>"
+        },
+        {
+          "type": "p",
+          "html": "所以：$1$秒钟语音=$16000$个整数。$10s$的语音会采样$16$万个数。"
+        }
+      ],
+      "link": "posts/asr-intro.html",
+      "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别"
+    },
+    {
+      "id": "11413",
+      "slug": "asr-neural-language-model",
+      "title": "02 神经网络语言模型",
+      "createdAt": "2026-09-17",
+      "day": "17",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别",
+        "语言模型"
+      ],
+      "summary": [
+        {
+          "type": "h2",
+          "html": "一、ngram还有什么问题"
+        },
+        {
+          "type": "h3",
+          "html": "1.1 <strong>平滑的本质是忘掉更多</strong>"
+        }
+      ],
+      "link": "posts/asr-neural-language-model.html",
+      "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别,语言模型"
+    },
+    {
+      "id": "11412",
+      "slug": "asr-why-language-model",
+      "title": "01 语音识别在解什么问题，以及语言模型为什么存在",
+      "createdAt": "2026-09-17",
+      "day": "17",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别"
+      ],
+      "summary": [
+        {
+          "type": "h2",
+          "html": "一、声音进入到计算机，到底变成了什么？"
+        },
+        {
+          "type": "h3",
+          "html": "1.1 从空气振动到数字"
+        }
+      ],
+      "link": "posts/asr-why-language-model.html",
+      "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别"
+    },
+    {
+      "id": "11410",
+      "slug": "paraformer",
+      "title": "Paraformer",
+      "createdAt": "2026-09-17",
+      "day": "17",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "语音识别"
+      ],
+      "summary": [
+        {
+          "type": "h2",
+          "html": "自回归和非自回归模型"
+        },
+        {
+          "type": "ul",
+          "html": "<ul><li><p>自回归模型是现在的主流模型，就是一个词一个词的往外蹦，然后将新生成的词加入到输入中，再生成下一个词。</p>\n                <p>缺点是输出$n$个词要进行完整的$n$次decoder的前向计算，必须串行</p>\n                </li>\n                <li><p>非自回归模型就是一次输出全部所有的词</p>\n                <p>理论上会比自回归模型快$n$倍（$n$指的是句子的长度）。实测Paraformer相对同规模的自回归模型有约10倍的推理加速。</p>\n                </li></ul>"
+        },
+        {
+          "type": "p",
+          "html": "但是非自回归模型有两个问题："
+        },
+        {
+          "type": "ol",
+          "html": "<ol><li><strong>输出长度未知</strong>：自回归模型靠$\\text{&lt;/eos&gt;}$自然停止；非自回归模型一次全部输出所有词，必须事先确定要输出几个词</li>\n                <li><strong>每个词单独预测，相互之间没有关系</strong>：一次性输出所有位置的词，每个位置的词都看不到其他位置的词</li></ol>"
+        }
+      ],
+      "link": "posts/paraformer.html",
+      "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别"
+    },
+    {
+      "id": "11420",
+      "slug": "unsloth-sft-env",
+      "title": "unsloth+SFT环境",
+      "createdAt": "2026-09-17",
+      "day": "17",
+      "month": "Sep",
+      "categories": [
+        "工程实践"
+      ],
+      "tags": [
+        "模型微调"
+      ],
+      "summary": [
+        {
+          "type": "ul",
+          "html": "<ul><li>base容器：runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404</li></ul>"
+        },
+        {
+          "type": "p",
+          "html": "torch 2.8 对应的 flash attention 2："
+        }
+      ],
+      "link": "posts/unsloth-sft-env.html",
+      "metaText": "2026-09-17 | 分类：工程实践 | 标签：模型微调"
+    },
+    {
+      "id": "11409",
+      "slug": "llm-from-scratch-1-tokenizer",
+      "title": "LLM from scratch (1): Tokenizer",
+      "createdAt": "2026-09-04",
+      "day": "4",
+      "month": "Sep",
+      "categories": [
+        "人工智能"
+      ],
+      "tags": [
+        "LLM",
+        "Tokenizer"
+      ],
+      "summary": [
+        {
+          "type": "p",
+          "html": "神经网络无法直接处理文字，神经网络的输入是数字，因此是实现LLM的第一步就是将一串文字转换为数字序列，这个过程就是所谓的<code>Tokenization</code>，完成这个转换的工具就是<code>Tokenizer</code>。"
+        },
+        {
+          "type": "figure",
+          "html": "<figure><img src=\"../assets/11409/tokenizer.png\" alt=\"Tokenizer\" width=\"240\" loading=\"lazy\" decoding=\"async\">\n                  <figcaption>Tokenizer</figcaption></figure>"
+        }
+      ],
+      "link": "posts/llm-from-scratch-1-tokenizer.html",
+      "metaText": "2026-09-04 | 分类：人工智能 | 标签：LLM,Tokenizer"
+    },
     {
       "id": "11407",
       "slug": "character-training",
@@ -379,7 +751,7 @@
       "metaText": "2025-11-30 | 分类：人工智能 | 标签：大模型,技术分享"
     },
     {
-      "id": "11408",
+      "id": "11421",
       "slug": "generative_model_vae",
       "title": "生成模型系列（一）：从 VAE 出发",
       "createdAt": "2025-11-23",
@@ -750,6 +1122,56 @@
       ],
       "link": "posts/sft-finetune-qwen2_5vl-7b.html",
       "metaText": "2025-11-07 | 分类：人工智能,工程实践 | 标签：模型微调"
+    },
+    {
+      "id": "11408",
+      "slug": "sample-post",
+      "title": "一次实验记录：自定义模型的损失分析",
+      "createdAt": "2025-11-06",
+      "day": "6",
+      "month": "Nov",
+      "categories": [
+        "工程实践",
+        "人工智能"
+      ],
+      "tags": [
+        "训练",
+        "日志",
+        "可视化",
+        "测试"
+      ],
+      "summary": [
+        {
+          "type": "p",
+          "html": "在这篇短文里，我们记录一次图像分类模型的训练过程。实验运行在单张 RTX 4090 上，总耗时 12 小时。"
+        },
+        {
+          "type": "h2",
+          "html": "数据集准备"
+        },
+        {
+          "type": "p",
+          "html": "原始数据集包含 12 个类别，共 18,240 张样本。我们应用了随机裁剪、颜色抖动与 Mixup 增广。配合 224x224 的输入尺寸，总体扩增倍率约为 2.8 倍。<img src=\"../assets/11408/chart.png\" alt=\"训练损失曲线\" title=\"训练阶段的损失曲线\" loading=\"lazy\" decoding=\"async\">"
+        },
+        {
+          "type": "blockquote",
+          "html": "<blockquote><p>训练前 20 个 epoch 使用余弦退火的 warmup 学习率调度，基础学习率设置为 3e-4。</p></blockquote>"
+        },
+        {
+          "type": "h2",
+          "html": "指标汇总"
+        },
+        {
+          "type": "table",
+          "html": "<table><caption>表 1. 指标汇总</caption>\n                    <thead>\n                        <tr>\n                            <th>指标</th>\n                            <th>数值</th>\n                        </tr>\n                    </thead>\n                    <tbody>\n                        <tr>\n                            <td>Top-1 Accuracy</td>\n                            <td>87.4%</td>\n                        </tr>\n                        <tr>\n                            <td>Top-5 Accuracy</td>\n                            <td>96.1%</td>\n                        </tr>\n                        <tr>\n                            <td>F1 Score</td>\n                            <td>0.881</td>\n                        </tr>\n                    </tbody></table>"
+        },
+        {
+          "type": "figure",
+          "html": "<figure><img src=\"../assets/11408/cat.png\" alt=\"训练阶段的损失曲线\" width=\"360\" loading=\"lazy\" decoding=\"async\">\n                  <figcaption>图 1. 训练阶段的损失曲线</figcaption></figure>"
+        }
+      ],
+      "link": "posts/sample-post.html",
+      "metaText": "2025-11-06 | 分类：工程实践,人工智能 | 标签：训练,日志,可视化,测试"
     }
   ]
 }

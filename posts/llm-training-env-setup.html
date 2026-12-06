@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM训练基础环境搭建 | 慢变量</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="icon" href="../icons/snail-tab.svg" type="image/svg+xml" sizes="any">
+
+    <script type="application/json" id="post-metadata">
+        {
+            "id": "11419",
+            "slug": "llm-training-env-setup",
+            "title": "LLM训练基础环境搭建",
+            "createdAt": "2026-10-19",
+            "day": "19",
+            "month": "Oct",
+            "categories": [
+                "工程实践"
+            ],
+            "tags": [
+                "大模型"
+            ],
+            "summary": [],
+            "link": "posts/llm-training-env-setup.html"
+        }
+    </script>
+
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$'], ['\[', '\]']],
+                processEscapes: true,
+                processEnvironments: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" id="MathJax-script"
+        integrity="sha384-Wuix6BuhrWbjDBs24bXrjf4ZQ5aFeFWBuKkFekO2t8xFU0iNaLQfp2K6/1Nxveei"
+        crossorigin="anonymous" async></script>
+</head>
+
+<body>
+    <div class="page-container">
+        <div data-include="../partials/navbar.html"></div>
+
+    <main class="main-content">
+        <div class="wrapper">
+            <article class="post">
+                <div data-component="post-header"
+                     data-day="19"
+                     data-month="Oct"
+                     data-year="2026"
+                     data-title="LLM训练基础环境搭建"
+                     data-link=""
+                     data-meta="&lt;span class=&quot;meta-item meta-categories&quot;&gt;分类：&lt;a href=&quot;#&quot;&gt;工程实践&lt;/a&gt;&lt;/span&gt;&lt;span class=&quot;meta-divider&quot;&gt;|&lt;/span&gt;&lt;span class=&quot;meta-item meta-tags&quot;&gt;标签：&lt;a href=&quot;#&quot;&gt;大模型&lt;/a&gt;&lt;/span&gt;"
+                     data-heading="h1"
+                     data-meta-class="post-meta"
+                     data-title-class="post-title"></div>
+
+                <div class="post-content single-post-content">
+                <p>基础镜像
+                runpod/pytorch:1.4.0-cu1281-torch280-ubuntu2404</p>
+                <pre><code class="language-shell">curl -LsSf https://astral.sh/uv/install.sh | sh
+source ~/.local/bin/env      # 或者重开一个 shell
+uv --version
+
+uv init --python 3.12 --name diffusion
+uv pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+
+uv pip install --upgrade --no-deps "tokenizers&gt;=0.22.0,&lt;=0.23.0" trl==0.22.2
+uv pip install transformers==5.5.0
+uv pip install --no-build-isolation flash-linear-attention causal_conv1d==1.6.0
+uv pip install --no-deps "apache-tvm-ffi==0.1.9" "tilelang==0.1.8"
+uv pip install --no-deps --upgrade "torchao&gt;=0.16.0"
+
+
+
+# https://github.com/Dao-AILab/flash-attention/releases/tag/v2.8.3
+wget https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl
+
+uv pip install flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl</code></pre>
+                </div>
+
+                <div data-component="post-navigation"></div>
+            </article>
+        </div>
+
+        <div data-include="../partials/sidebar-post.html"></div>
+    </main>
+
+    <div data-include="../partials/footer.html"></div>
+    </div><!-- end page-container -->
+
+    <script src="../script.js"></script>
+</body>
+
+</html>
