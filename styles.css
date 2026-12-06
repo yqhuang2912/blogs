@@ -3150,24 +3150,21 @@ h1.post-title {
 .tag-cloud {
     display: flex;
     flex-wrap: wrap;
-    column-gap: 4px;
-    row-gap: 2px;
+    column-gap: 6px;
+    row-gap: 1px;
 }
 
 .tag-cloud a {
     display: inline-flex;
     align-items: center;
     font-size: 12px;
-    line-height: 1.65;
-    padding: 1px 5px;
-    border-radius: 4px;
-    border: 1px solid var(--tag-chip-border);
-    background: var(--tag-chip-bg);
+    line-height: 1.5;
+    padding: 0 3px;
+    border-radius: 3px;
+    border: 0;
+    background: transparent;
     text-decoration: none;
-    transition: background-color var(--dur-micro) var(--ease-standard),
-                border-color var(--dur-micro) var(--ease-standard),
-                color var(--dur-micro) var(--ease-standard),
-                transform var(--dur-press) var(--ease-spring);
+    transition: color var(--dur-micro) var(--ease-standard);
 }
 
 .tag-cloud a:link,
@@ -3176,27 +3173,22 @@ h1.post-title {
 }
 
 .tag-cloud a:hover {
-    background: var(--tag-chip-hover-bg);
-    border-color: transparent;
     color: var(--link-hover);
-    transform: translateY(-1px);
 }
 
 .tag-cloud a:active {
-    transform: scale(0.95);
+    color: var(--link-hover);
     text-decoration: none;
 }
 
 .tag-cloud a.active,
 .tag-cloud a[aria-current="page"] {
     background: var(--tag-chip-active-bg);
-    border-color: var(--tag-chip-active-bg);
     color: var(--tag-chip-active-ink);
     font-weight: 600;
 }
 
 .tag-cloud a.active:hover {
-    filter: brightness(1.06);
     color: var(--tag-chip-active-ink);
 }
 
@@ -3875,19 +3867,16 @@ code {
 }
 
 .mobile-drawer .tag-cloud a {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.14);
-    color: #e5e8ec;
+    background: transparent;
+    color: #d6e6f9;
 }
 
 .mobile-drawer .tag-cloud a:hover {
-    background: rgba(255, 255, 255, 0.15);
-    color: #fff;
+    color: var(--accent-lime);
 }
 
 .mobile-drawer .tag-cloud a.active {
     background: var(--accent-lime);
-    border-color: var(--accent-lime);
     color: #1c2408;
 }
 
