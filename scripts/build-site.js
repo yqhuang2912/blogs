@@ -522,7 +522,7 @@ function buildNotFoundHtml({ navbarHtml, footerHtml, styleHash, scriptHash, root
     <meta name="description" content="${escapeHtml(SITE_DESCRIPTION)}">
     <link rel="alternate" type="application/rss+xml" title="慢变量 RSS" href="${escapeHtml(base)}feed.xml">
     <link rel="stylesheet" href="${escapeHtml(base)}styles.css?v=${escapeHtml(styleHash)}">
-    <link rel="icon" href="${escapeHtml(base)}icons/snail.png" type="image/png">
+    <link rel="icon" href="${escapeHtml(base)}icons/snail-tab.svg" type="image/svg+xml" sizes="any">
 </head>
 <body>
     <div class="page-container">

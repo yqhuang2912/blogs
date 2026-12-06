@@ -878,6 +878,13 @@ function createEditorServer(options = {}) {
                     await serveStaticFile(res, rootDir, ['styles.css'], { allowedExts: new Set(['.css']) });
                     return;
                 }
+                if (pathname === '/icons/snail-tab.svg') {
+                    await serveStaticFile(res, rootDir, ['icons', 'snail-tab.svg'], {
+                        allowedExts: new Set(['.svg']),
+                        extraHeaders: { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
+                    });
+                    return;
+                }
                 if (pathname.startsWith('/icons/')) {
                     const rel = pathname.slice('/icons/'.length).split('/').filter(Boolean);
                     await serveStaticFile(res, path.join(rootDir, 'icons'), rel, { allowedExts: new Set([...RASTER_IMAGE_EXTS, '.ico']) });
