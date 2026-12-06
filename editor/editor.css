@@ -9,7 +9,7 @@ body.editor-app {
     flex-direction: column;
     background: var(--bg-surface-subtle);
     color: var(--ink-primary);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-family: "UniformDigits", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     font-size: 13px;
     line-height: 1.5;
 }

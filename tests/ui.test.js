@@ -30,7 +30,7 @@ test('inline math avoids justified spacing and oversized formulas get a safe fal
 });
 
 test('article typography uses the Scientific Spaces font scale consistently', () => {
-    assert.match(styles, /--article-font-family:\s*Georgia,[^;]*"Microsoft YaHei"/);
+    assert.match(styles, /--article-font-family:[^;]*Georgia,[^;]*"Microsoft YaHei"/);
     assert.match(styles, /--article-font-size:\s*14px/);
     assert.match(styles, /--article-line-height:\s*1\.8/);
     assert.match(styles, /--article-aux-font-size:\s*12px/);

@@ -9,7 +9,8 @@
     color-scheme: light dark;
     --layout-max-width: 960px;
     --layout-h-padding: 10px;
-    --article-font-family: Georgia, "Times New Roman", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
+    --numeral-font-family: "UniformDigits";
+    --article-font-family: "UniformDigits", Georgia, "Times New Roman", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
     --article-font-size: 14px;
     --article-line-height: 1.8;
     --article-aux-font-size: 12px;
@@ -334,10 +335,45 @@
 .tc-plum    { color: var(--tc-plum); }
 .tc-slate   { color: var(--tc-slate); }
 
+/* 全站统一数字字体（仅作用于 0–9，确保正文、标题、表格、日期徽章、标签计数与页脚的数字严格等高、等宽、同字形） */
 @font-face {
-    font-family: "GeorgiaDigits";
-    src: local("Georgia");
+    font-family: "UniformDigits";
+    src: local("Helvetica Neue"), local("Segoe UI"), local("Roboto"), local("Arial");
     unicode-range: U+0030-0039;
+    font-weight: 100 500;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "UniformDigits";
+    src: local("Helvetica Neue Medium"), local("Segoe UI Semibold"), local("Roboto Medium"), local("Helvetica Neue Bold"), local("Arial Bold");
+    unicode-range: U+0030-0039;
+    font-weight: 600;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "UniformDigits";
+    src: local("Helvetica Neue Bold"), local("Segoe UI Bold"), local("Roboto Bold"), local("Arial Bold");
+    unicode-range: U+0030-0039;
+    font-weight: 700 900;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "UniformDigits";
+    src: local("Helvetica Neue Italic"), local("Segoe UI Italic"), local("Roboto Italic"), local("Arial Italic");
+    unicode-range: U+0030-0039;
+    font-weight: 100 500;
+    font-style: italic;
+}
+
+@font-face {
+    font-family: "UniformDigits";
+    src: local("Helvetica Neue Bold Italic"), local("Segoe UI Bold Italic"), local("Roboto Bold Italic"), local("Arial Bold Italic");
+    unicode-range: U+0030-0039;
+    font-weight: 600 900;
+    font-style: italic;
 }
 
 /* 现代浏览器跨页面柔和过渡（尊重系统减少动态效果） */
@@ -1090,7 +1126,7 @@ mjx-container[display="true"] {
 }
 
 .not-found-code {
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: var(--numeral-font-family), "Helvetica Neue", "Segoe UI", Arial, sans-serif;
     font-size: 56px;
     font-weight: 700;
     line-height: 1;
@@ -1211,7 +1247,7 @@ mjx-container[display="true"] {
 }
 
 .badge-day {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--numeral-font-family), "Helvetica Neue", "Segoe UI", Arial, sans-serif;
     font-size: 16px;
     font-weight: 700;
     line-height: 1.05;
@@ -1225,13 +1261,13 @@ mjx-container[display="true"] {
 }
 
 .badge-year {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Arial, sans-serif;
+    font-family: var(--numeral-font-family), "Helvetica Neue", "Segoe UI", Arial, sans-serif;
     font-size: 8.5px;
     font-weight: 600;
     line-height: 1;
     letter-spacing: 0.04em;
     color: var(--badge-year-ink);
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: lining-nums tabular-nums;
 }
 
 .badge-year:empty {
