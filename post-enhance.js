@@ -623,7 +623,8 @@ function initContentOverview() {
             return;
         }
 
-        const targetY = window.scrollY + 36;
+        const readingOffset = Math.min(120, Math.round(window.innerHeight * 0.15));
+        const targetY = window.scrollY + Math.max(48, readingOffset);
         let low = 0;
         let high = sectionOffsets.length - 1;
         let activeIndex = 0;

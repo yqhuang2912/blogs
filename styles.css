@@ -84,10 +84,11 @@
     --accent-blue: #4183c4;
     --accent-strong: #1f2328;
     --math-color: #0020b8;
-    --table-color: blue;
-    --table-hover-bg: #f5f5f5;
-    --table-even-bg: #fff;
-    --caption-color: #6b798a;
+    --table-color: #242c37;
+    --table-rule-color: #364152;
+    --table-hover-bg: rgba(15, 23, 42, 0.035);
+    --table-even-bg: transparent;
+    --caption-color: #5f6d7e;
 
     --post-header-bg: #f3eddc;
     --badge-day-bg: #489620;
@@ -154,10 +155,11 @@
     --drawer-bg-end: #2d3238;
     --drawer-backdrop: rgba(15, 18, 24, 0.42);
 
-    --back-top-bg: rgba(60, 65, 72, 0.88);
-    --back-top-hover-bg: #2f343a;
-    --back-top-ink: #fff;
-    --back-top-border: rgba(255, 255, 255, 0.16);
+    --back-top-bg: rgba(255, 255, 255, 0.86);
+    --back-top-hover-bg: rgba(255, 255, 255, 0.96);
+    --back-top-ink: #2c3540;
+    --back-top-border: rgba(15, 23, 42, 0.13);
+    --back-top-shadow: 0 4px 14px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
 
     --skeleton-base: #eef1f5;
     --skeleton-shine: #f8f9fb;
@@ -214,9 +216,10 @@
         --accent-blue: #6aa9f0;
         --accent-strong: #f1f5f9;
         --math-color: #82bfff;
-        --table-color: #82bfff;
-        --table-hover-bg: rgba(130, 191, 255, 0.08);
-        --table-even-bg: rgba(255, 255, 255, 0.02);
+        --table-color: #d6deea;
+        --table-rule-color: #6b7a90;
+        --table-hover-bg: rgba(130, 191, 255, 0.07);
+        --table-even-bg: transparent;
         --caption-color: #9aa7b8;
 
         --post-header-bg: #27251f;
@@ -285,10 +288,11 @@
         --drawer-bg-end: #191c22;
         --drawer-backdrop: rgba(0, 0, 0, 0.58);
 
-        --back-top-bg: rgba(46, 52, 62, 0.9);
-        --back-top-hover-bg: #3b4350;
-        --back-top-ink: #f0f4f8;
+        --back-top-bg: rgba(34, 39, 48, 0.84);
+        --back-top-hover-bg: rgba(48, 55, 68, 0.94);
+        --back-top-ink: #e8eef5;
         --back-top-border: rgba(255, 255, 255, 0.14);
+        --back-top-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
 
         --skeleton-base: #262b33;
         --skeleton-shine: #313742;
@@ -422,11 +426,21 @@ input:focus-visible {
     color: var(--math-color);
 }
 
+/* 用更高选择器权重而非 !important 覆盖 MathJax 默认外边距，避免抵消 fitDisplayMath() 对缩放公式底部的负边距补偿 */
+.post-content mjx-container[jax="CHTML"][display="true"],
+.single-post-content mjx-container[jax="CHTML"][display="true"],
 mjx-container[display="true"] {
     max-width: none;
     overflow: visible;
     will-change: transform;
-    margin: var(--prose-math-gap) 0 !important;
+    margin-top: var(--prose-math-gap);
+    margin-bottom: var(--prose-math-gap);
+}
+
+/* 行内公式与中英文正文保留轻柔光学呼吸（与行内 code 的 0.12em 一致） */
+.post-content mjx-container:not([display="true"]):not(.inline-math-overflow),
+.single-post-content mjx-container:not([display="true"]):not(.inline-math-overflow) {
+    margin: 0 0.14em;
 }
 
 /* 顶部导航条 */
@@ -1126,11 +1140,6 @@ mjx-container[display="true"] {
     transition: background-color var(--dur-micro) var(--ease-standard);
 }
 
-.post-header:has(h1.post-title) {
-    --post-title-size: 19px;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-}
-
 .post-header-aside,
 .post-header-content {
     display: contents;
@@ -1146,13 +1155,6 @@ mjx-container[display="true"] {
     margin-top: 2px;
     border-radius: 3px;
     overflow: hidden;
-}
-
-.post-header:has(h1.post-title) .post-date-badge {
-    width: 40px;
-    height: 42px;
-    grid-template-rows: 22px 20px;
-    margin-top: 2px;
 }
 
 .badge-day,
@@ -1249,8 +1251,7 @@ h1.post-title {
 
 /* 窄屏：日期徽章与右侧标题/元信息齐平，隐藏编辑与下载按钮，分类标签单行超出显示省略号 */
 @media (max-width: 600px) {
-    .post-header,
-    .post-header:has(h1.post-title) {
+    .post-header {
         --post-title-size: 15.5px;
         grid-template-columns: 36px minmax(0, 1fr);
         column-gap: 10px;
@@ -1258,12 +1259,7 @@ h1.post-title {
         padding: 8px 10px;
     }
 
-    .post-header:has(h1.post-title) {
-        --post-title-size: 16.5px;
-    }
-
-    .post-date-badge,
-    .post-header:has(h1.post-title) .post-date-badge {
+    .post-date-badge {
         grid-area: 1 / 1 / 3 / 2;
         width: 36px;
         height: 37px;
@@ -1334,6 +1330,80 @@ h1.post-title {
 
     .post-header-aside .post-actions {
         display: none;
+    }
+}
+
+/* 单篇文章与写作台预览共用题头，首页列表沿用紧凑布局。 */
+@media screen {
+    .post-header:has(h1.post-title) {
+        --date-width: 48px;
+        --date-ink: color-mix(in srgb, var(--accent-orange) 65%, var(--ink-primary));
+        grid-template-columns: var(--date-width) minmax(0, 1fr) auto;
+        gap: 5px 14px;
+        padding: 2px 0 15px;
+        margin-bottom: 20px;
+        border-radius: 0;
+        border-bottom: 1px solid var(--border-heading);
+        background: transparent;
+
+        & .post-date-badge {
+            width: var(--date-width);
+            height: auto;
+            margin-top: 2px;
+            grid-template-rows: 17px 32px;
+            border-top: 2px solid var(--date-ink);
+            border-radius: 2px 2px 5px 5px;
+            background: var(--post-header-bg);
+        }
+
+        & .badge-month {
+            grid-row: 1;
+            align-self: end;
+            font: 700 10px/1.2 system-ui, sans-serif;
+            letter-spacing: .1em;
+            color: var(--date-ink);
+            background: transparent;
+        }
+
+        & .badge-day {
+            grid-row: 2;
+            color: var(--ink-primary);
+            background: transparent;
+            font-size: 24px;
+        }
+
+        & h1.post-title {
+            grid-area: 1 / 2 / 2 / -1;
+            color: var(--accent-strong);
+            font-family: Georgia, "Songti SC", "Noto Serif CJK SC", serif;
+            font-size: clamp(1.375rem, 1rem + 1.85cqi, 1.875rem);
+            line-height: 1.3;
+            text-wrap: balance;
+            overflow: visible;
+        }
+
+        & .post-meta:not(:empty) {
+            grid-area: 2 / 2 / 3 / 3;
+            align-self: center;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px 1em;
+            color: var(--ink-muted);
+            line-height: 1.65;
+            white-space: normal;
+            overflow: visible;
+            overflow-wrap: anywhere;
+        }
+
+        & .post-meta .meta-item {
+            min-width: 0;
+            margin: 0;
+        }
+
+        & .post-actions {
+            grid-area: 2 / 3;
+            gap: 0;
+        }
     }
 }
 
@@ -1588,6 +1658,8 @@ h1.post-title {
     -webkit-overflow-scrolling: touch;
     background: transparent;
     padding: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-surface) transparent;
 }
 
 .code-scroll:focus-visible,
@@ -2015,13 +2087,14 @@ h1.post-title {
     width: auto;
     margin: var(--prose-block-gap) auto;
     border-collapse: collapse;
-    border-top: 1px solid var(--table-color);
-    border-bottom: 1px solid var(--table-color);
+    border-top: 1.5px solid var(--table-rule-color);
+    border-bottom: 1.5px solid var(--table-rule-color);
     border-left: 0;
     border-right: 0;
     background: transparent;
-    font-size: 14px;
-    line-height: 1.3;
+    font-size: 13.5px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
     color: var(--table-color);
     text-align: center;
 }
@@ -2038,6 +2111,8 @@ h1.post-title {
     overflow-y: hidden;
     overscroll-behavior-inline: contain;
     -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-surface) transparent;
 }
 
 .post-content .table-scroll table {
@@ -2055,19 +2130,19 @@ h1.post-title {
 .single-post-content thead th,
 .post-content thead th {
     background: transparent;
-    color: var(--table-color);
+    color: var(--ink-primary);
     font-weight: 600;
     text-align: center;
     border: none;
     border-top: 0;
     border-left: 0;
-    border-bottom: 1px solid var(--table-color);
-    padding: 2px 8px;
+    border-bottom: 1px solid var(--table-rule-color);
+    padding: 6px 10px;
 }
 
 .single-post-content tbody td,
 .post-content tbody td {
-    padding: 2px 8px;
+    padding: 5px 10px;
     border: none;
     border-left: 0;
 }
@@ -2096,15 +2171,24 @@ h1.post-title {
     text-align: center;
 }
 
+/* 窄屏宽表需要横向滚动时，表题自动左对齐避免被裁出右视口 */
+.table-scroll-wrap.has-scroll-left caption,
+.table-scroll-wrap.has-scroll-right caption {
+    text-align: left;
+    padding-left: 2px;
+}
+
 .single-post-content table.latex-table,
 .post-content table.latex-table {
-    border-top: 1px solid var(--table-color);
-    border-bottom: 1px solid var(--table-color);
+    border-top: 1.5px solid var(--table-rule-color);
+    border-bottom: 1.5px solid var(--table-rule-color);
     border-left: 0;
     border-right: 0;
     background: transparent;
     color: var(--table-color);
-    font-size: var(--article-font-size);
+    font-size: 13.5px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
     text-align: center;
 }
 
@@ -2115,16 +2199,16 @@ h1.post-title {
     border: none;
     border-top: 0;
     border-left: 0;
-    border-bottom: 1px solid var(--table-color);
-    padding: 2px 8px;
-    color: var(--table-color);
+    border-bottom: 1px solid var(--table-rule-color);
+    padding: 6px 10px;
+    color: var(--ink-primary);
 }
 
 .single-post-content table.latex-table tbody td,
 .post-content table.latex-table tbody td {
     border: none;
     border-left: 0;
-    padding: 2px 8px;
+    padding: 5px 10px;
     color: var(--table-color);
 }
 
@@ -2825,17 +2909,17 @@ h1.post-title {
 .mobile-toc-fab {
     display: none;
     position: fixed;
-    right: 16px;
-    bottom: 68px;
-    width: 42px;
-    height: 42px;
+    right: 14px;
+    bottom: 62px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
     border: 1px solid var(--back-top-border);
     background: var(--back-top-bg);
     color: var(--back-top-ink);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: var(--back-top-shadow);
     cursor: pointer;
     align-items: center;
     justify-content: center;
@@ -3381,15 +3465,15 @@ h1.post-title {
     position: fixed;
     right: 22px;
     bottom: 24px;
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
     border: 1px solid var(--back-top-border);
     background: var(--back-top-bg);
     color: var(--back-top-ink);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: var(--back-top-shadow);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -3444,12 +3528,12 @@ code {
     text-align: center;
     background-color: transparent;
     border: 1px solid var(--border-hairline);
-    padding: 4px;
+    padding: 8px 10px 6px;
     display: block;
     width: fit-content;
     max-width: 100%;
     box-sizing: border-box;
-    border-radius: 3px;
+    border-radius: 6px;
 }
 
 .image-zoom-frame {
@@ -3691,29 +3775,30 @@ code {
     border: none;
 }
 
-/* 深色模式下白底技术示意图保留浅色承载垫，保证线条和公式可读 */
+/* 深色模式下白底技术示意图保留柔和浅色承载垫，保证线条和公式可读 */
 @media screen and (prefers-color-scheme: dark) {
     .single-post-content figure,
     .post-content figure {
-        background-color: #f6f7f9;
-        border-color: #3a414d;
+        background-color: #edf0f4;
+        border-color: rgba(255, 255, 255, 0.14);
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
     }
 
     .single-post-content figcaption,
     .post-content figcaption {
         color: #4b5563;
-        border-top-color: #e2e6ec;
+        border-top-color: #dce1e8;
     }
 }
 
 .single-post-content figcaption,
 .post-content figcaption {
-    margin-top: 4px;
-    padding-top: 4px;
+    margin-top: 6px;
+    padding-top: 6px;
     font-size: var(--article-aux-font-size);
     color: var(--ink-muted);
     text-align: center;
-    line-height: 1.6;
+    line-height: 1.55;
     font-style: normal;
     border-top: 1px solid var(--border-hairline);
 }
@@ -4103,10 +4188,6 @@ code {
         --post-title-size: 15.5px;
     }
 
-    .post-header:has(h1.post-title) {
-        --post-title-size: 16.5px;
-    }
-
     .top-bar-container {
         flex-direction: column;
         gap: 6px;
@@ -4158,10 +4239,10 @@ code {
     }
 
     .back-to-top {
-        right: 16px;
-        bottom: 18px;
-        width: 42px;
-        height: 42px;
+        right: 14px;
+        bottom: 16px;
+        width: 38px;
+        height: 38px;
     }
 
     .mobile-toc-fab {
