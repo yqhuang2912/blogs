@@ -109,6 +109,7 @@
         panePreview: document.getElementById('preview-scroll'),
         previewDay: document.getElementById('preview-day'),
         previewMonth: document.getElementById('preview-month'),
+        previewYear: document.getElementById('preview-year'),
         previewTitle: document.getElementById('preview-title'),
         previewMeta: document.getElementById('preview-meta'),
         previewContent: document.getElementById('preview-content'),
@@ -645,6 +646,9 @@
         const parsedDate = new Date(`${dateStr}T00:00:00`);
         els.previewDay.textContent = Number.isNaN(parsedDate.getTime()) ? '--' : String(parsedDate.getDate());
         els.previewMonth.textContent = Number.isNaN(parsedDate.getTime()) ? '---' : MONTHS[parsedDate.getMonth()];
+        if (els.previewYear) {
+            els.previewYear.textContent = Number.isNaN(parsedDate.getTime()) ? '----' : String(parsedDate.getFullYear());
+        }
         els.previewTitle.textContent = title;
 
         const segments = [];

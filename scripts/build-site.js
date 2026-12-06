@@ -336,6 +336,16 @@ function buildStructuredMetaHtml(metadata, rootPrefix) {
     return segments.join(' <span class="meta-divider">|</span> ');
 }
 
+function extractDateYear(...candidates) {
+    for (const value of candidates) {
+        const match = String(value ?? '').trim().match(/^(\d{4})/);
+        if (match) {
+            return match[1];
+        }
+    }
+    return '';
+}
+
 function renderPostHeaderTemplate(template, attrs, metadata, rootPrefix) {
     const titleText = attrs['data-title'] || metadata?.title || '';
     const requestedHeading = (attrs['data-heading'] || 'h2').toLowerCase();
@@ -351,6 +361,7 @@ function renderPostHeaderTemplate(template, attrs, metadata, rootPrefix) {
         ROOT: rootPrefix,
         DAY: escapeHtml(attrs['data-day'] || metadata?.day || ''),
         MONTH: escapeHtml(attrs['data-month'] || metadata?.month || ''),
+        YEAR: escapeHtml(extractDateYear(attrs['data-year'], metadata?.year, metadata?.createdAt)),
         TITLE: escapeHtml(titleText),
         TITLE_ELEMENT: titleElement,
         EDIT_LINK_ATTR: metadata?.slug ? `href="${escapeHtml(rootPrefix)}edit/?slug=${encodeURIComponent(metadata.slug)}"` : 'hidden',
@@ -690,6 +701,7 @@ function renderIndexCardHtml(post, postHeaderTemplate, postCardTemplate, rootPre
         ROOT: rootPrefix,
         DAY: escapeHtml(post.day || ''),
         MONTH: escapeHtml(post.month || ''),
+        YEAR: escapeHtml(extractDateYear(post.year, post.createdAt)),
         TITLE: escapeHtml(post.title || ''),
         TITLE_ELEMENT: titleElement,
         EDIT_LINK_ATTR: 'hidden',

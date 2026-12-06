@@ -108,6 +108,32 @@ function collectComponentData(element) {
     }, {});
 }
 
+function extractDateYear(...candidates) {
+    for (const value of candidates) {
+        const match = String(value ?? '').trim().match(/^(\d{4})/);
+        if (match) {
+            return match[1];
+        }
+    }
+    return '';
+}
+
+function getPageMetadataYear() {
+    if (typeof document === 'undefined') {
+        return '';
+    }
+    const metaEl = document.getElementById('post-metadata');
+    if (!metaEl) {
+        return '';
+    }
+    try {
+        const parsed = JSON.parse(metaEl.textContent || '{}');
+        return extractDateYear(parsed.year, parsed.createdAt);
+    } catch {
+        return '';
+    }
+}
+
 async function buildComponentMarkup(templateString, data, bodyContent, rootPrefix) {
     const titleText = data.TITLE || '';
     const requestedHeading = (data.HEADING || 'h2').toLowerCase();
@@ -128,6 +154,7 @@ async function buildComponentMarkup(templateString, data, bodyContent, rootPrefi
         BODY: bodyContent || '',
         DAY: data.DAY || '',
         MONTH: data.MONTH || '',
+        YEAR: extractDateYear(data.YEAR, data.CREATED_AT, getPageMetadataYear()),
         TITLE: titleText,
         META: data.META || '',
         WRAPPER_CLASS: wrapperClass,
@@ -778,6 +805,7 @@ function createPostArticle(post, rootPrefix) {
     card.setAttribute('data-component', 'post-card');
     card.setAttribute('data-day', post.day || '');
     card.setAttribute('data-month', post.month || '');
+    card.setAttribute('data-year', extractDateYear(post.year, post.createdAt));
     card.setAttribute('data-title', post.title || '');
     card.setAttribute('data-link', post.link || '');
     card.setAttribute('data-meta', buildPostMetaHtml(post, rootPrefix));

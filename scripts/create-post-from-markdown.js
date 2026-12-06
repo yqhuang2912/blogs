@@ -184,6 +184,7 @@ async function main() {
             bodyHtml,
             day: metadata.day,
             month: metadata.month,
+            year: String(createdAt || '').slice(0, 4),
             metaHtml,
         });
 
@@ -898,7 +899,7 @@ function buildMetaHtml(_createdAt, categories, tags) {
     return segments.join('');
 }
 
-function buildPageHtml({ title, metadataJson, bodyHtml, day, month, metaHtml }) {
+function buildPageHtml({ title, metadataJson, bodyHtml, day, month, year = '', metaHtml }) {
     const metadataBlock = indentBlock(escapeJsonForHtml(metadataJson), 8);
     const contentBlock = indentBlock(bodyHtml, 16);
 
@@ -944,6 +945,7 @@ ${metadataBlock}
                 <div data-component="post-header"
                      data-day="${escapeAttribute(day)}"
                      data-month="${escapeAttribute(month)}"
+                     data-year="${escapeAttribute(year)}"
                      data-title="${escapeAttribute(title)}"
                      data-link=""
                      data-meta="${escapeAttribute(metaHtml)}"

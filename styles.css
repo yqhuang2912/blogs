@@ -91,9 +91,16 @@
     --caption-color: #5f6d7e;
 
     --post-header-bg: #f3eddc;
-    --badge-day-bg: #489620;
-    --badge-month-bg: #BED53D;
-    --badge-month-ink: #fff;
+    --post-header-border: rgba(145, 126, 84, 0.16);
+    --badge-cap-start: #529c29;
+    --badge-cap-end: #3d7d1c;
+    --badge-cap-ink: #f9fff4;
+    --badge-paper-start: #fffefb;
+    --badge-paper-end: #f6f1e4;
+    --badge-paper-border: rgba(68, 92, 42, 0.22);
+    --badge-day-ink: #25331d;
+    --badge-year-ink: #6e7d64;
+    --badge-shadow: 0 1px 0 #ebe3cf, 0 2px 0 rgba(70, 86, 48, 0.15), 0 3px 6px rgba(42, 54, 28, 0.10);
 
     --blockquote-bg: #f8f7f3;
     --blockquote-ink: #3c434d;
@@ -223,9 +230,16 @@
         --caption-color: #9aa7b8;
 
         --post-header-bg: #27251f;
-        --badge-day-bg: #3e8520;
-        --badge-month-bg: #8fa628;
-        --badge-month-ink: #f8faec;
+        --post-header-border: rgba(255, 245, 220, 0.08);
+        --badge-cap-start: #4b8e28;
+        --badge-cap-end: #366a1a;
+        --badge-cap-ink: #effae6;
+        --badge-paper-start: #232830;
+        --badge-paper-end: #1c2028;
+        --badge-paper-border: rgba(255, 255, 255, 0.12);
+        --badge-day-ink: #eaf1e7;
+        --badge-year-ink: #92a18a;
+        --badge-shadow: 0 1px 0 #14171d, 0 2px 0 rgba(255, 255, 255, 0.06), 0 3px 8px rgba(0, 0, 0, 0.36);
 
         --blockquote-bg: #20252e;
         --blockquote-ink: #cbd3df;
@@ -1130,82 +1144,116 @@ mjx-container[display="true"] {
     --post-action-size: 28px;
     --post-title-size: 17px;
     display: grid;
-    grid-template-columns: 38px minmax(0, 1fr) auto;
-    column-gap: 11px;
-    row-gap: 4px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
     margin: 0 0 16px 0;
-    padding: 9px 12px;
-    border-radius: 4px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--post-header-border);
     background-color: var(--post-header-bg);
-    transition: background-color var(--dur-micro) var(--ease-standard);
+    transition: background-color var(--dur-micro) var(--ease-standard),
+                border-color var(--dur-micro) var(--ease-standard);
 }
 
 .post-header:has(h1.post-title) {
     --post-title-size: 19px;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    padding: 9px 12px;
 }
 
-.post-header-aside,
-.post-header-content {
+.post-header-aside {
     display: contents;
 }
 
 .post-date-badge {
-    grid-area: 1 / 1 / 3 / 2;
-    display: grid;
-    align-self: start;
-    grid-template-rows: 20px 19px;
-    width: 38px;
-    height: 39px;
-    margin-top: 2px;
-    border-radius: 3px;
+    grid-column: 1 / 2;
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    width: 44px;
+    border-radius: 6px;
+    border: 1px solid var(--badge-paper-border);
+    background: linear-gradient(180deg, var(--badge-paper-start) 0%, var(--badge-paper-end) 100%);
+    box-shadow: var(--badge-shadow);
     overflow: hidden;
+    user-select: none;
+    flex-shrink: 0;
 }
 
 .post-header:has(h1.post-title) .post-date-badge {
-    width: 40px;
-    height: 42px;
-    grid-template-rows: 22px 20px;
-    margin-top: 2px;
+    width: 46px;
 }
 
-.badge-day,
 .badge-month {
-    display: grid;
-    place-items: center;
-    font-family: Georgia, "Times New Roman", Times, sans-serif;
-    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 14px;
+    background: linear-gradient(180deg, var(--badge-cap-start) 0%, var(--badge-cap-end) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+    color: var(--badge-cap-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Arial, sans-serif;
+    font-size: 8.5px;
+    font-weight: 700;
     line-height: 1;
-}
-
-.badge-day {
-    background-color: var(--badge-day-bg);
-    color: #fff;
-    font-size: 15px;
-    font-variant-numeric: lining-nums;
-}
-
-.badge-month {
-    background-color: var(--badge-month-bg);
-    color: var(--badge-month-ink);
-    font-size: 10px;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
 }
 
-.post-header-content > :first-child {
-    grid-area: 1 / 2 / 2 / 3;
-    min-width: 0;
+.badge-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 0 3.5px;
+    gap: 1px;
 }
 
-.post-header:not(:has(.post-actions a, .post-actions button:not([hidden]))) .post-header-content > :first-child {
+.badge-day {
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--badge-day-ink);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.post-header:has(h1.post-title) .badge-day {
+    font-size: 17px;
+}
+
+.badge-year {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Arial, sans-serif;
+    font-size: 8.5px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    color: var(--badge-year-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+.badge-year:empty {
+    display: none;
+}
+
+.post-header-content {
+    grid-column: 2 / 3;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+}
+
+.post-header:not(:has(.post-actions a, .post-actions button:not([hidden]))) .post-header-content {
     grid-column: 2 / 4;
 }
 
 .post-title {
     font-size: var(--post-title-size);
     margin: 0;
-    line-height: 1.25;
+    line-height: 1.24;
     font-weight: 700;
     color: var(--accent-orange);
     white-space: nowrap;
@@ -1215,7 +1263,7 @@ mjx-container[display="true"] {
 
 h1.post-title {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 
 .post-title a:link,
@@ -1233,7 +1281,6 @@ h1.post-title {
 }
 
 .post-meta {
-    grid-area: 2 / 2 / 3 / 4;
     display: block;
     min-width: 0;
     white-space: nowrap;
@@ -1241,7 +1288,7 @@ h1.post-title {
     text-overflow: ellipsis;
     color: var(--ink-subtle);
     font-size: var(--article-aux-font-size);
-    line-height: 1.35;
+    line-height: 1.3;
 }
 
 .post-meta .meta-divider {
@@ -1261,15 +1308,14 @@ h1.post-title {
     display: inline;
 }
 
-/* 窄屏：日期徽章与右侧标题/元信息齐平，隐藏编辑与下载按钮，分类标签单行超出显示省略号 */
+/* 窄屏：日期徽章与右侧标题/元信息居中紧凑对齐，隐藏编辑与下载按钮，分类标签单行超出显示省略号 */
 @media (max-width: 600px) {
     .post-header,
     .post-header:has(h1.post-title) {
         --post-title-size: 15.5px;
-        grid-template-columns: 36px minmax(0, 1fr);
+        grid-template-columns: auto minmax(0, 1fr);
         column-gap: 10px;
-        row-gap: 3px;
-        padding: 8px 10px;
+        padding: 7px 10px;
     }
 
     .post-header:has(h1.post-title) {
@@ -1278,35 +1324,45 @@ h1.post-title {
 
     .post-date-badge,
     .post-header:has(h1.post-title) .post-date-badge {
-        grid-area: 1 / 1 / 3 / 2;
-        width: 36px;
-        height: 37px;
-        grid-template-rows: 19px 18px;
-        margin-top: 2px;
-    }
-
-    .badge-day {
-        font-size: 14px;
+        width: 40px;
     }
 
     .badge-month {
-        font-size: 9.5px;
+        height: 13px;
+        font-size: 8px;
     }
 
-    .post-header-content > :first-child {
-        grid-area: 1 / 2 / 2 / 3;
+    .badge-body {
+        padding: 2.5px 0 3px;
+        gap: 1px;
+    }
+
+    .badge-day,
+    .post-header:has(h1.post-title) .badge-day {
+        font-size: 15px;
+    }
+
+    .badge-year {
+        font-size: 8px;
+    }
+
+    .post-header-content {
+        grid-column: 2 / 3;
+        gap: 2px;
+    }
+
+    .post-title {
         white-space: normal;
-        overflow-wrap: anywhere;
-        line-height: 1.25;
+        overflow-wrap: break-word;
+        line-height: 1.24;
     }
 
     .post-meta {
-        grid-area: 2 / 2 / 3 / 3;
         display: block;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        line-height: 1.35;
+        line-height: 1.3;
     }
 
     .post-header .post-actions {
@@ -1315,31 +1371,42 @@ h1.post-title {
 }
 
 @container post-header (max-width: 30rem) {
-    .post-date-badge {
-        grid-area: 1 / 1 / 3 / 2;
-        width: 36px;
-        height: 38px;
-        grid-template-rows: 20px 18px;
-        margin-top: 1px;
-    }
-
-    .badge-day {
-        font-size: 14px;
+    .post-date-badge,
+    .post-header:has(h1.post-title) .post-date-badge {
+        width: 40px;
     }
 
     .badge-month {
-        font-size: 9.5px;
+        height: 13px;
+        font-size: 8px;
     }
 
-    .post-header-content > :first-child {
-        grid-area: 1 / 2 / 2 / 4;
+    .badge-body {
+        padding: 2.5px 0 3px;
+        gap: 1px;
+    }
+
+    .badge-day,
+    .post-header:has(h1.post-title) .badge-day {
+        font-size: 15px;
+    }
+
+    .badge-year {
+        font-size: 8px;
+    }
+
+    .post-header-content {
+        grid-column: 2 / 4;
+        gap: 2px;
+    }
+
+    .post-title {
         white-space: normal;
-        overflow-wrap: anywhere;
-        line-height: 1.35;
+        overflow-wrap: break-word;
+        line-height: 1.28;
     }
 
     .post-meta {
-        grid-area: 2 / 2 / 3 / 4;
         display: block;
         white-space: nowrap;
         overflow: hidden;
