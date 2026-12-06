@@ -910,7 +910,7 @@ function buildPageHtml({ title, metadataJson, bodyHtml, day, month, metaHtml }) 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${escapeHtml(title)} | 慢变量</title>
     <link rel="stylesheet" href="../styles.css">
-    <link rel="icon" href="../icons/deceleration.png" type="image/png">
+    <link rel="icon" href="../icons/snail.png" type="image/png">
 
     <script type="application/json" id="post-metadata">
 ${metadataBlock}
