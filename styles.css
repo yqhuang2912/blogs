@@ -145,6 +145,14 @@
     --eq-ref-hover-bg: rgba(65, 131, 196, 0.10);
     --search-hit-bg: rgba(250, 204, 21, 0.34);
     --search-hit-ink: inherit;
+
+    /* 精选正文强调文字色（全员满足浅/深底色及引用块 WCAG AA >= 4.5:1，与慢变量色调协调） */
+    --tc-crimson: #c2362b;
+    --tc-amber: #b34d06;
+    --tc-forest: #176b2c;
+    --tc-cobalt: #1f5ea8;
+    --tc-plum: #76439e;
+    --tc-slate: #646d7a;
 }
 
 /* 屏幕外观跟随系统，打印使用浅色 */
@@ -264,8 +272,22 @@
         --eq-ref-hover-bg: rgba(126, 184, 247, 0.16);
         --search-hit-bg: rgba(250, 204, 21, 0.24);
         --search-hit-ink: #fef08a;
+
+        --tc-crimson: #f4847a;
+        --tc-amber: #f5a15b;
+        --tc-forest: #6cc97e;
+        --tc-cobalt: #7db8f5;
+        --tc-plum: #c197e6;
+        --tc-slate: #929cad;
     }
 }
+
+.tc-crimson { color: var(--tc-crimson); }
+.tc-amber   { color: var(--tc-amber); }
+.tc-forest  { color: var(--tc-forest); }
+.tc-cobalt  { color: var(--tc-cobalt); }
+.tc-plum    { color: var(--tc-plum); }
+.tc-slate   { color: var(--tc-slate); }
 
 @font-face {
     font-family: "GeorgiaDigits";

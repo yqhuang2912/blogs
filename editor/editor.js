@@ -79,6 +79,9 @@
         metaCategoryDropdownEl: document.getElementById('meta-category-dropdown'),
         metaTags: document.getElementById('meta-tags'),
         metaIsDraft: document.getElementById('meta-is-draft'),
+        markdownBackdrop: document.getElementById('markdown-backdrop'),
+        textColorBtn: document.getElementById('text-color-btn'),
+        textColorMenu: document.getElementById('text-color-menu'),
         textarea: document.getElementById('markdown-input'),
         dropOverlay: document.getElementById('drop-overlay'),
         resizer: document.getElementById('pane-resizer'),
@@ -472,7 +475,7 @@
         const hasDoc = Boolean(state.activeSlug);
         els.saveBtn.disabled = !hasDoc || busy || !state.dirty;
         els.publishBtn.disabled = !hasDoc || busy;
-        document.querySelectorAll('[data-fmt], #upload-image-btn').forEach((btn) => {
+        document.querySelectorAll('[data-fmt], #upload-image-btn, #text-color-btn').forEach((btn) => {
             btn.disabled = !hasDoc || busy;
         });
     }
@@ -884,6 +887,8 @@
             els.textarea.value = doc.body || '';
             els.textarea.scrollTop = 0;
             els.panePreview.scrollTop = 0;
+            syncSyntaxBackdrop();
+            syncBackdropScroll();
 
             els.filePill.textContent = `${doc.slug}.md`;
             els.filePill.title = `drafts/${doc.slug}.md`;
@@ -1165,6 +1170,379 @@
         }
     }
 
+    const TEXT_COLOR_KEYS = new Set(['crimson', 'amber', 'forest', 'cobalt', 'plum', 'slate']);
+
+    function highlightInlineMarkdown(line) {
+        if (!line) {
+            return '';
+        }
+        let out = '';
+        let i = 0;
+        const len = line.length;
+
+        const appendPlain = (str) => {
+            out += escapeHtml(str);
+        };
+
+        while (i < len) {
+            const ch = line[i];
+
+            // 转义字符按原样保留，避免误触发公式或加粗高亮
+            if (ch === '\\' && i + 1 < len) {
+                appendPlain(line.slice(i, i + 2));
+                i += 2;
+                continue;
+            }
+
+            // 行内代码 `...`
+            if (ch === '`') {
+                let ticks = 1;
+                while (i + ticks < len && line[i + ticks] === '`') ticks += 1;
+                const delim = '`'.repeat(ticks);
+                const closeIdx = line.indexOf(delim, i + ticks);
+                if (closeIdx !== -1) {
+                    const seg = line.slice(i, closeIdx + ticks);
+                    out += `<span class="ed-hl-code">${escapeHtml(seg)}</span>`;
+                    i = closeIdx + ticks;
+                    continue;
+                }
+            }
+
+            // 行内/单行公式 $$...$$ 或 $...$
+            if (ch === '$') {
+                if (line[i + 1] === '$') {
+                    const closeIdx = line.indexOf('$$', i + 2);
+                    if (closeIdx !== -1) {
+                        out += `<span class="ed-hl-math">${escapeHtml(line.slice(i, closeIdx + 2))}</span>`;
+                        i = closeIdx + 2;
+                        continue;
+                    }
+                } else if (i + 1 < len && !/\s/.test(line[i + 1])) {
+                    let j = i + 1;
+                    let found = -1;
+                    while (j < len) {
+                        if (line[j] === '\\') {
+                            j += 2;
+                            continue;
+                        }
+                        if (line[j] === '$' && !/\s/.test(line[j - 1])) {
+                            found = j;
+                            break;
+                        }
+                        j += 1;
+                    }
+                    if (found !== -1) {
+                        out += `<span class="ed-hl-math">${escapeHtml(line.slice(i, found + 1))}</span>`;
+                        i = found + 1;
+                        continue;
+                    }
+                }
+            }
+
+            // HTML 注释 / 精选文字颜色 span / 通用 HTML 标签
+            if (ch === '<') {
+                if (line.startsWith('<!--', i)) {
+                    const endComment = line.indexOf('-->', i + 4);
+                    const endIdx = endComment === -1 ? len : endComment + 3;
+                    out += `<span class="ed-hl-comment">${escapeHtml(line.slice(i, endIdx))}</span>`;
+                    i = endIdx;
+                    continue;
+                }
+                const colorMatch = line.slice(i).match(/^(<span\s+class="tc-(crimson|amber|forest|cobalt|plum|slate)">)([\s\S]*?)<\/span>/);
+                if (colorMatch) {
+                    const [full, openTag, colorKey, inner] = colorMatch;
+                    out += `<span class="ed-hl-marker">${escapeHtml(openTag)}</span><span class="tc-${colorKey}">${highlightInlineMarkdown(inner)}</span><span class="ed-hl-marker">&lt;/span&gt;</span>`;
+                    i += full.length;
+                    continue;
+                }
+                const tagMatch = line.slice(i).match(/^<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/);
+                if (tagMatch) {
+                    out += `<span class="ed-hl-tag">${escapeHtml(tagMatch[0])}</span>`;
+                    i += tagMatch[0].length;
+                    continue;
+                }
+            }
+
+            // 图片或链接 ![alt](url) / [text](url)
+            if (ch === '[' || (ch === '!' && line[i + 1] === '[')) {
+                const linkMatch = line.slice(i).match(/^(!?\[)([^\]]*)(\]\()([^)\s]+(?:\s+"[^"]*")?)(\))/);
+                if (linkMatch) {
+                    const [full, openB, label, mid, url, closeP] = linkMatch;
+                    out += `<span class="ed-hl-marker">${escapeHtml(openB)}</span><span class="ed-hl-link-text">${escapeHtml(label)}</span><span class="ed-hl-marker">${escapeHtml(mid)}</span><span class="ed-hl-link-url">${escapeHtml(url)}</span><span class="ed-hl-marker">${escapeHtml(closeP)}</span>`;
+                    i += full.length;
+                    continue;
+                }
+            }
+
+            // 加粗 **...**
+            if (ch === '*' && line[i + 1] === '*') {
+                const closeIdx = line.indexOf('**', i + 2);
+                if (closeIdx !== -1 && closeIdx > i + 2) {
+                    const inner = line.slice(i + 2, closeIdx);
+                    out += `<span class="ed-hl-marker">**</span><span class="ed-hl-bold">${escapeHtml(inner)}</span><span class="ed-hl-marker">**</span>`;
+                    i = closeIdx + 2;
+                    continue;
+                }
+            }
+
+            // 斜体 *...*（不与乘号混淆）
+            if (ch === '*' && line[i + 1] !== '*' && line[i + 1] && !/\s/.test(line[i + 1])) {
+                const closeIdx = line.indexOf('*', i + 1);
+                if (closeIdx !== -1 && closeIdx > i + 1 && !/\s/.test(line[closeIdx - 1])) {
+                    const inner = line.slice(i + 1, closeIdx);
+                    out += `<span class="ed-hl-marker">*</span><span class="ed-hl-italic">${escapeHtml(inner)}</span><span class="ed-hl-marker">*</span>`;
+                    i = closeIdx + 1;
+                    continue;
+                }
+            }
+
+            appendPlain(ch);
+            i += 1;
+        }
+
+        return out;
+    }
+
+    function highlightMarkdownSource(source) {
+        const lines = String(source ?? '').split('\n');
+        let fence = '';
+        let inDisplayMath = false;
+        let inHtmlComment = false;
+
+        const highlighted = lines.map((line) => {
+            if (inHtmlComment) {
+                const endIdx = line.indexOf('-->');
+                if (endIdx !== -1) {
+                    inHtmlComment = false;
+                    return `<span class="ed-hl-comment">${escapeHtml(line.slice(0, endIdx + 3))}</span>${highlightInlineMarkdown(line.slice(endIdx + 3))}`;
+                }
+                return `<span class="ed-hl-comment">${escapeHtml(line)}</span>`;
+            }
+
+            // 围栏代码块状态机（防止代码里的 # 注释或 $ 变量被误高亮成标题/公式）
+            const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (fenceMatch) {
+                const marker = fenceMatch[1];
+                if (!fence) {
+                    fence = marker[0].repeat(marker.length);
+                    return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
+                }
+                if (marker[0] === fence[0] && marker.length >= fence.length && !fenceMatch[2].trim()) {
+                    fence = '';
+                    return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
+                }
+            }
+            if (fence) {
+                return `<span class="ed-hl-code-block">${escapeHtml(line)}</span>`;
+            }
+
+            // 块级公式 $$ ... $$
+            const trimmed = line.trim();
+            if (inDisplayMath) {
+                if (trimmed === '$$' || trimmed.endsWith('$$')) {
+                    inDisplayMath = false;
+                }
+                return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
+            }
+            if (trimmed === '$$') {
+                inDisplayMath = true;
+                return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
+            }
+            if (trimmed.startsWith('$$') && !trimmed.slice(2).includes('$$')) {
+                inDisplayMath = true;
+                return `<span class="ed-hl-math">${escapeHtml(line)}</span>`;
+            }
+
+            // 跨行 HTML 注释开始
+            if (trimmed.startsWith('<!--') && !line.includes('-->')) {
+                inHtmlComment = true;
+                return `<span class="ed-hl-comment">${escapeHtml(line)}</span>`;
+            }
+
+            // 标题 # ~ ######
+            const headingMatch = line.match(/^( {0,3})(#{1,6})([ \t]+)(.*)$/);
+            if (headingMatch) {
+                const [, lead, hashes, space, rest] = headingMatch;
+                return `${escapeHtml(lead)}<span class="ed-hl-marker">${escapeHtml(hashes)}${escapeHtml(space)}</span><span class="ed-hl-heading">${highlightInlineMarkdown(rest)}</span>`;
+            }
+
+            // 引用块 >
+            const quoteMatch = line.match(/^( {0,3}>+(?:[ \t]?))(.*)$/);
+            if (quoteMatch) {
+                const [, prefix, rest] = quoteMatch;
+                return `<span class="ed-hl-marker">${escapeHtml(prefix)}</span><span class="ed-hl-quote">${highlightInlineMarkdown(rest)}</span>`;
+            }
+
+            // 水平分割线
+            if (/^ {0,3}(?:---+|\*\*\*+|___+)[ \t]*$/.test(line)) {
+                return `<span class="ed-hl-marker">${escapeHtml(line)}</span>`;
+            }
+
+            // 无序 / 有序列表标记
+            const listMatch = line.match(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+)(.*)$/);
+            if (listMatch) {
+                const [, marker, rest] = listMatch;
+                return `<span class="ed-hl-marker">${escapeHtml(marker)}</span>${highlightInlineMarkdown(rest)}`;
+            }
+
+            return highlightInlineMarkdown(line);
+        });
+
+        // 末尾补空行保障尾换行与 textarea 滚动高度 1:1 匹配
+        return `${highlighted.join('\n')}${source.endsWith('\n') ? '\n' : ''}`;
+    }
+
+    function syncBackdropWidth() {
+        if (!els.markdownBackdrop || !els.textarea) {
+            return;
+        }
+        const width = els.textarea.clientWidth;
+        if (width > 0) {
+            els.markdownBackdrop.style.width = `${width}px`;
+        }
+    }
+
+    function syncBackdropScroll() {
+        if (!els.markdownBackdrop || !els.textarea) {
+            return;
+        }
+        els.markdownBackdrop.scrollTop = els.textarea.scrollTop;
+        els.markdownBackdrop.scrollLeft = els.textarea.scrollLeft;
+    }
+
+    function syncSyntaxBackdrop() {
+        if (!els.markdownBackdrop || !els.textarea) {
+            return;
+        }
+        els.textarea.classList.add('has-syntax-backdrop');
+        els.markdownBackdrop.innerHTML = highlightMarkdownSource(els.textarea.value);
+        syncBackdropWidth();
+        syncBackdropScroll();
+    }
+
+    function stripColorSpans(text) {
+        return String(text ?? '').replace(
+            /<span\s+class="tc-(?:crimson|amber|forest|cobalt|plum|slate)">([\s\S]*?)<\/span>/g,
+            '$1',
+        );
+    }
+
+    function findEnclosingColorSpan(value, selStart, selEnd) {
+        const selected = value.slice(selStart, selEnd);
+        const exactMatch = selected.match(/^(<span\s+class="tc-(crimson|amber|forest|cobalt|plum|slate)">)([\s\S]*?)<\/span>$/);
+        if (exactMatch && !exactMatch[3].includes('<span') && !exactMatch[3].includes('</span>')) {
+            return {
+                start: selStart,
+                end: selEnd,
+                colorKey: exactMatch[2],
+                innerText: exactMatch[3],
+                openLen: exactMatch[1].length,
+                closeLen: 7,
+            };
+        }
+
+        // 选区本身跨过了 <span> 或 </span> 边界时，不视为处于单个包裹 span 内部
+        if (selected.includes('<span') || selected.includes('</span>')) {
+            return null;
+        }
+
+        // 检查光标/选区是否已位于某个 <span class="tc-...">...</span> 内部
+        const before = value.slice(0, selStart);
+        const openRe = /<span\s+class="tc-(crimson|amber|forest|cobalt|plum|slate)">/g;
+        let lastOpen = null;
+        let m;
+        while ((m = openRe.exec(before)) !== null) {
+            lastOpen = { index: m.index, colorKey: m[1], openLen: m[0].length };
+        }
+        if (!lastOpen) {
+            return null;
+        }
+        const betweenOpenAndStart = value.slice(lastOpen.index + lastOpen.openLen, selStart);
+        if (betweenOpenAndStart.includes('</span>') || betweenOpenAndStart.includes('<span')) {
+            return null;
+        }
+        const closeIdx = value.indexOf('</span>', selEnd);
+        if (closeIdx === -1) {
+            return null;
+        }
+        const betweenEndAndClose = value.slice(selEnd, closeIdx);
+        if (betweenEndAndClose.includes('<span') || betweenEndAndClose.includes('</span>')) {
+            return null;
+        }
+        return {
+            start: lastOpen.index,
+            end: closeIdx + 7,
+            colorKey: lastOpen.colorKey,
+            innerText: value.slice(lastOpen.index + lastOpen.openLen, closeIdx),
+            openLen: lastOpen.openLen,
+            closeLen: 7,
+        };
+    }
+
+    function applyTextColor(colorKey) {
+        if (!state.activeSlug) {
+            return;
+        }
+        const safeKey = TEXT_COLOR_KEYS.has(colorKey) ? colorKey : '';
+        const ta = els.textarea;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const enclosing = findEnclosingColorSpan(ta.value, start, end);
+
+        if (enclosing) {
+            // 清除颜色，或再次点击同一颜色即收回（可逆原则）
+            if (!safeKey || safeKey === enclosing.colorKey) {
+                ta.setRangeText(enclosing.innerText, enclosing.start, enclosing.end, 'select');
+                ta.focus();
+                handleEditorChanged();
+                return;
+            }
+            const nextOpen = `<span class="tc-${safeKey}">`;
+            const replacement = `${nextOpen}${enclosing.innerText}</span>`;
+            ta.setRangeText(replacement, enclosing.start, enclosing.end, 'preserve');
+            ta.setSelectionRange(enclosing.start + nextOpen.length, enclosing.start + nextOpen.length + enclosing.innerText.length);
+            els.textColorBtn?.style.setProperty('--ed-active-color', `var(--tc-${safeKey})`);
+            ta.focus();
+            handleEditorChanged();
+            return;
+        }
+
+        const rawSelected = ta.value.slice(start, end);
+        const cleanSelected = stripColorSpans(rawSelected);
+
+        if (!safeKey) {
+            if (cleanSelected !== rawSelected) {
+                ta.setRangeText(cleanSelected, start, end, 'select');
+                ta.focus();
+                handleEditorChanged();
+            } else {
+                ta.focus();
+            }
+            return;
+        }
+
+        const openTag = `<span class="tc-${safeKey}">`;
+        const closeTag = '</span>';
+        const inner = cleanSelected || '重点文字';
+
+        // 跨段落（含空行）时逐段包裹，避免 Markdown 解析器在第一段末尾截断行内 span
+        if (/\n[ \t]*\n/.test(inner)) {
+            const parts = inner.split(/(\n[ \t]*\n)/);
+            const replacement = parts
+                .map((part, idx) => (idx % 2 === 0 && part.trim() ? `${openTag}${part}${closeTag}` : part))
+                .join('');
+            ta.setRangeText(replacement, start, end, 'select');
+        } else {
+            const replacement = `${openTag}${inner}${closeTag}`;
+            ta.setRangeText(replacement, start, end, 'preserve');
+            // 选中内文方便连续换色试效果，不必重新拖选
+            ta.setSelectionRange(start + openTag.length, start + openTag.length + inner.length);
+        }
+        els.textColorBtn?.style.setProperty('--ed-active-color', `var(--tc-${safeKey})`);
+        ta.focus();
+        handleEditorChanged();
+    }
+
     function updateCursorStat() {
         const value = els.textarea.value.slice(0, els.textarea.selectionStart);
         const lines = value.split('\n');
@@ -1176,6 +1554,7 @@
     function handleEditorChanged() {
         state.editRevision += 1;
         setDirty(true);
+        syncSyntaxBackdrop();
         updatePreviewHeader();
         updateCursorStat();
         schedulePreview();
@@ -1403,8 +1782,12 @@
             const fraction = (offset - before[source]) / (after[source] - before[source]);
             to.scrollTop = before[target] + fraction * (after[target] - before[target]);
             expectedScroll.set(to, to.scrollTop);
+            if (to === edit) {
+                syncBackdropScroll();
+            }
         }
 
+        edit.addEventListener('scroll', syncBackdropScroll, { passive: true });
         for (const pane of [edit, preview]) {
             pane.addEventListener('scroll', () => {
                 const expected = expectedScroll.get(pane);
@@ -1420,7 +1803,10 @@
         };
         els.paneEdit.addEventListener('ed-snap-end', alignFromEditor);
         els.syncScrollCheckbox.addEventListener('change', alignFromEditor);
-        const observer = new ResizeObserver(alignFromEditor);
+        const observer = new ResizeObserver(() => {
+            syncBackdropWidth();
+            alignFromEditor();
+        });
         observer.observe(edit);
         observer.observe(els.previewContent);
     }
@@ -1490,6 +1876,10 @@
                 item.setAttribute('aria-selected', String(active));
             });
             updateSegThumb({ animate });
+            if (safeMode === 'preview') {
+                els.textColorMenu?.setAttribute('hidden', '');
+                els.textColorBtn?.setAttribute('aria-expanded', 'false');
+            }
             // 单栏模式下不存在双栏同步，自动隐藏同步滚动开关
             if (syncToggleLabel) {
                 if (safeMode === 'split') {
@@ -1655,6 +2045,95 @@
         els.saveBtn.addEventListener('click', () => saveCurrentDraft());
         els.publishBtn.addEventListener('click', () => publishCurrentDraft(false));
 
+        const closeTextColorMenu = ({ restoreFocus = false } = {}) => {
+            if (!els.textColorMenu || els.textColorMenu.hasAttribute('hidden')) {
+                return;
+            }
+            els.textColorMenu.setAttribute('hidden', '');
+            els.textColorBtn?.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) {
+                els.textColorBtn?.focus();
+            }
+        };
+
+        const openTextColorMenu = ({ focusMenu = false } = {}) => {
+            if (!els.textColorMenu || !els.textColorBtn || els.textColorBtn.disabled) {
+                return;
+            }
+            const activeSpan = findEnclosingColorSpan(
+                els.textarea.value,
+                els.textarea.selectionStart,
+                els.textarea.selectionEnd,
+            );
+            const activeKey = activeSpan?.colorKey || '';
+            let activeItem = null;
+            els.textColorMenu.querySelectorAll('[data-text-color]').forEach((item) => {
+                const isActive = Boolean(activeKey) && item.dataset.textColor === activeKey;
+                item.classList.toggle('is-active', isActive);
+                if (item.getAttribute('role') === 'menuitemradio') {
+                    item.setAttribute('aria-checked', String(isActive));
+                }
+                if (isActive) {
+                    activeItem = item;
+                }
+            });
+            // 将浮层对齐到文字颜色按钮正下方，且自动限制在工具条可视宽度内
+            const wrap = els.textColorMenu.parentElement;
+            if (wrap) {
+                const btnRect = els.textColorBtn.getBoundingClientRect();
+                const wrapRect = wrap.getBoundingClientRect();
+                const menuWidth = 224;
+                const desiredLeft = btnRect.left - wrapRect.left;
+                const clampedLeft = Math.max(8, Math.min(desiredLeft, Math.max(8, wrapRect.width - menuWidth - 8)));
+                els.textColorMenu.style.left = `${clampedLeft.toFixed(1)}px`;
+            }
+            els.textColorMenu.removeAttribute('hidden');
+            els.textColorBtn.setAttribute('aria-expanded', 'true');
+            if (focusMenu) {
+                (activeItem || els.textColorMenu.querySelector('[data-text-color]'))?.focus();
+            }
+        };
+
+        // mousedown 阻止抢焦，让选区高亮在挑选颜色期间保持可见
+        els.textColorBtn?.addEventListener('mousedown', (event) => {
+            event.preventDefault();
+        });
+        els.textColorBtn?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (!els.textColorMenu) return;
+            if (els.textColorMenu.hasAttribute('hidden')) {
+                openTextColorMenu({ focusMenu: event.detail === 0 });
+            } else {
+                closeTextColorMenu();
+            }
+        });
+
+        els.textColorMenu?.addEventListener('keydown', (event) => {
+            const items = Array.from(els.textColorMenu.querySelectorAll('[data-text-color]'));
+            if (!items.length) return;
+            const idx = items.indexOf(document.activeElement);
+            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+                event.preventDefault();
+                const step = event.key === 'ArrowDown' && idx >= 0 && idx < 4 ? 2 : 1;
+                items[(idx + step + items.length) % items.length]?.focus();
+            } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const step = event.key === 'ArrowUp' && idx >= 2 && idx <= 5 ? 2 : 1;
+                items[(idx - step + items.length) % items.length]?.focus();
+            }
+        });
+
+        els.textColorMenu?.querySelectorAll('[data-text-color]').forEach((item) => {
+            item.addEventListener('mousedown', (event) => {
+                event.preventDefault();
+            });
+            item.addEventListener('click', () => {
+                const key = item.dataset.textColor || '';
+                closeTextColorMenu();
+                applyTextColor(key);
+            });
+        });
+
         const closeAccountMenu = ({ restoreFocus = false } = {}) => {
             if (!els.accountMenu || els.accountMenu.hasAttribute('hidden')) {
                 return;
@@ -1682,11 +2161,19 @@
             if (els.accountMenuWrap && !els.accountMenuWrap.contains(event.target)) {
                 closeAccountMenu();
             }
+            if (els.textColorMenu && !els.textColorMenu.contains(event.target) && event.target !== els.textColorBtn) {
+                closeTextColorMenu();
+            }
         });
 
         // 全局快捷键（模态弹窗打开时屏蔽，Escape 优先收起下拉菜单）
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && !state.activeModal) {
+                if (els.textColorMenu && !els.textColorMenu.hasAttribute('hidden')) {
+                    event.preventDefault();
+                    closeTextColorMenu({ restoreFocus: true });
+                    return;
+                }
                 if (els.accountMenu && !els.accountMenu.hasAttribute('hidden')) {
                     event.preventDefault();
                     closeAccountMenu({ restoreFocus: true });
@@ -1820,6 +2307,7 @@
         els.metaTags.value = '';
         els.metaIsDraft.checked = false;
         els.textarea.value = '';
+        syncSyntaxBackdrop();
         els.filePill.setAttribute('hidden', '');
         els.openPublishedLink.setAttribute('hidden', '');
         els.draftList.innerHTML = '<li class="ed-list-empty">请先登录</li>';
@@ -1947,6 +2435,7 @@
 
     async function bootstrap() {
         bindEvents();
+        syncSyntaxBackdrop();
         syncActionButtons();
         if (IS_REMOTE && REMOTE_ADAPTER) {
             bindRemoteAuthEvents();

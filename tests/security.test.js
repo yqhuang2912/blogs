@@ -24,12 +24,12 @@ test('path segments accept expected values and reject traversal', () => {
 
 test('rendered Markdown removes executable markup and unsafe URLs', () => {
     const sanitized = sanitizeRenderedHtml(`
-        <p onclick="alert(1)">safe <a href="javascript:alert(1)">link</a></p>
+        <p onclick="alert(1)">safe <span class="tc-crimson" onclick="alert(2)">重点</span> <a href="javascript:alert(1)">link</a></p>
         <script>alert(1)</script><img src="data:text/html,boom" onerror="alert(1)">
     `);
 
     assert.doesNotMatch(sanitized, /script|onclick|onerror|javascript:|data:text/i);
-    assert.match(sanitized, /<p>safe/);
+    assert.match(sanitized, /<p>safe <span class="tc-crimson">重点<\/span>/);
 });
 
 test('metadata JSON cannot close its script element', () => {

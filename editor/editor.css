@@ -496,12 +496,13 @@ body.editor-app [hidden] {
     overflow: hidden;
 }
 
-.ed-view-link {
+a.ed-view-link,
+a.ed-view-link:visited {
     color: var(--ink-muted);
     text-decoration: none;
 }
 
-.ed-view-link:hover {
+a.ed-view-link:hover {
     color: var(--ink-primary);
     text-decoration: none;
 }
@@ -775,6 +776,15 @@ body.editor-app [hidden] {
     font-weight: 600;
 }
 
+/* 格式工具条容器（让颜色浮层脱离 overflow-x 裁剪） */
+.ed-toolbar-wrap {
+    position: relative;
+}
+
+.ed-shell[data-view="preview"] .ed-toolbar-wrap {
+    display: none;
+}
+
 /* 格式工具条（统一 28×28 图标栏，预览模式下自动隐藏） */
 .ed-format-bar {
     display: flex;
@@ -792,8 +802,104 @@ body.editor-app [hidden] {
     display: none;
 }
 
-.ed-shell[data-view="preview"] .ed-format-bar {
-    display: none;
+.ed-color-btn[aria-expanded="true"] {
+    background: var(--bg-surface-subtle);
+    color: var(--ink-primary);
+}
+
+.ed-color-indicator {
+    stroke: var(--ed-active-color, var(--tc-amber));
+    transition: stroke var(--dur-micro) var(--ease-standard);
+}
+
+.ed-color-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 18px;
+    width: 224px;
+    padding: 7px;
+    border-radius: 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-surface);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+    z-index: 35;
+    animation: edMenuIn var(--dur-micro) var(--ease-spring) backwards;
+}
+
+.ed-color-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+}
+
+.ed-color-swatch,
+.ed-color-reset {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-body);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color var(--dur-micro) var(--ease-standard),
+                border-color var(--dur-micro) var(--ease-standard),
+                color var(--dur-micro) var(--ease-standard),
+                transform var(--dur-press) var(--ease-spring);
+}
+
+.ed-color-reset {
+    width: 100%;
+    color: var(--ink-muted);
+    font-size: 11.5px;
+}
+
+.ed-color-swatch:hover,
+.ed-color-reset:hover {
+    background: var(--bg-surface-subtle);
+    color: var(--ink-primary);
+}
+
+.ed-color-swatch.is-active {
+    background: var(--bg-surface-subtle);
+    border-color: var(--border-surface);
+    color: var(--ink-primary);
+    font-weight: 600;
+}
+
+.ed-color-swatch:active,
+.ed-color-reset:active {
+    transform: scale(0.96);
+}
+
+.ed-swatch-dot {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--swatch, var(--ink-primary));
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.ed-swatch-dot.is-reset {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--ink-subtle);
+    position: relative;
+}
+
+.ed-swatch-dot.is-reset::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    top: 50%;
+    height: 1.5px;
+    background: var(--ink-subtle);
+    transform: rotate(-45deg);
 }
 
 .ed-fmt-group {
@@ -943,25 +1049,130 @@ body.editor-app [hidden] {
     display: none;
 }
 
-.ed-textarea {
+/* 编辑区：透明 textarea + 像素锁定语法高亮背板（绝不改变字宽，零光标漂移） */
+.ed-editor-stage {
+    position: relative;
     flex: 1;
-    width: 100%;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+    --hl-heading: #b34d06;
+    --hl-marker: #94a0b0;
+    --hl-math: #1a4ab8;
+    --hl-math-bg: rgba(26, 74, 184, 0.055);
+    --hl-code: #a62247;
+    --hl-code-bg: rgba(166, 34, 71, 0.055);
+    --hl-fence: #3a4a5e;
+    --hl-fence-bg: rgba(15, 23, 42, 0.038);
+    --hl-bold: #111827;
+    --hl-bold-bg: rgba(224, 90, 0, 0.065);
+    --hl-italic: #4d5a6b;
+    --hl-link-text: #176b2c;
+    --hl-link-url: #53769c;
+    --hl-quote: #5c6672;
+    --hl-tag: #76439e;
+    --hl-comment: #8c95a2;
+}
+
+@media screen and (prefers-color-scheme: dark) {
+    .ed-editor-stage {
+        --hl-heading: #ff9d57;
+        --hl-marker: #626e82;
+        --hl-math: #82bfff;
+        --hl-math-bg: rgba(130, 191, 255, 0.09);
+        --hl-code: #f48fb1;
+        --hl-code-bg: rgba(244, 143, 177, 0.09);
+        --hl-fence: #b6c4d6;
+        --hl-fence-bg: rgba(255, 255, 255, 0.045);
+        --hl-bold: #f8fafc;
+        --hl-bold-bg: rgba(255, 148, 71, 0.11);
+        --hl-italic: #b6c2d2;
+        --hl-link-text: #6cc97e;
+        --hl-link-url: #7ca4d4;
+        --hl-quote: #8f9bad;
+        --hl-tag: #c197e6;
+        --hl-comment: #6c7788;
+    }
+}
+
+.ed-syntax-backdrop,
+.ed-textarea {
+    box-sizing: border-box;
+    margin: 0;
     border: 0;
-    resize: none;
-    outline: none;
     padding: 20px 24px 60px;
-    background: transparent;
-    color: var(--ink-primary);
     font-family: var(--code-font-family);
     font-size: 13.5px;
+    font-weight: 400;
     line-height: 1.75;
+    letter-spacing: 0;
     tab-size: 4;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+.ed-syntax-backdrop {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    color: var(--ink-primary);
+    background: transparent;
+    z-index: 0;
+}
+
+.ed-textarea {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    resize: none;
+    outline: none;
+    background: transparent;
+    color: var(--ink-primary);
+    caret-color: var(--ink-primary);
     overflow-y: auto;
+}
+
+.ed-textarea.has-syntax-backdrop {
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+.ed-textarea.has-syntax-backdrop::selection {
+    background: rgba(65, 131, 196, 0.24);
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+@media screen and (prefers-color-scheme: dark) {
+    .ed-textarea.has-syntax-backdrop::selection {
+        background: rgba(126, 184, 247, 0.28);
+    }
 }
 
 .ed-textarea::placeholder {
     color: var(--ink-subtle);
+    -webkit-text-fill-color: var(--ink-subtle);
 }
+
+/* Markdown 语法着色类（仅动 color 与极轻 background，绝不改字宽） */
+.ed-hl-heading { color: var(--hl-heading); }
+.ed-hl-marker { color: var(--hl-marker); }
+.ed-hl-math { color: var(--hl-math); background: var(--hl-math-bg); border-radius: 3px; }
+.ed-hl-code { color: var(--hl-code); background: var(--hl-code-bg); border-radius: 3px; }
+.ed-hl-code-block { color: var(--hl-fence); background: var(--hl-fence-bg); }
+.ed-hl-bold { color: var(--hl-bold); background: var(--hl-bold-bg); border-radius: 2px; }
+.ed-hl-italic { color: var(--hl-italic); }
+.ed-hl-link-text { color: var(--hl-link-text); }
+.ed-hl-link-url { color: var(--hl-link-url); }
+.ed-hl-quote { color: var(--hl-quote); }
+.ed-hl-tag { color: var(--hl-tag); }
+.ed-hl-comment { color: var(--hl-comment); }
 
 .ed-scroll-measure {
     position: absolute;
