@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T06:43:59.896Z",
+  "generatedAt": "2026-12-06T06:54:41.529Z",
   "postCount": 34,
   "posts": [
     {
@@ -21,8 +21,8 @@
           "html": "基础镜像\n                runpod/pytorch:1.4.0-cu1281-torch280-ubuntu2404"
         },
         {
-          "type": "pre",
-          "html": "<pre><code class=\"language-shell\">curl -LsSf https://astral.sh/uv/install.sh | sh\nsource ~/.local/bin/env      # 或者重开一个 shell\nuv --version\n\nuv init --python 3.12 --name diffusion\nuv pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128\n\nuv pip install --upgrade --no-deps \"tokenizers&gt;=0.22.0,&lt;=0.23.0\" trl==0.22.2\nuv pip install transformers==5.5.0\nuv pip install --no-build-isolation flash-linear-attention causal_conv1d==1.6.0\nuv pip install --no-deps \"apache-tvm-ffi==0.1.9\" \"tilelang==0.1.8\"\nuv pip install --no-deps --upgrade \"torchao&gt;=0.16.0\"\n\n\n\n# https://github.com/Dao-AILab/flash-attention/releases/tag/v2.8.3\nwget https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl\n\nuv pip install flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl</code></pre>"
+          "type": "h2",
+          "html": "环境搭建"
         }
       ],
       "link": "posts/llm-training-env-setup.html",

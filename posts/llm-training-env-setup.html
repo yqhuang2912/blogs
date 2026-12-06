@@ -66,25 +66,42 @@
                 <div class="post-content single-post-content">
                 <p>基础镜像
                 runpod/pytorch:1.4.0-cu1281-torch280-ubuntu2404</p>
-                <pre><code class="language-shell">curl -LsSf https://astral.sh/uv/install.sh | sh
-source ~/.local/bin/env      # 或者重开一个 shell
-uv --version
+                <section class="post-section" id="环境搭建"><h2 data-heading-id="环境搭建">环境搭建</h2>
+                <h3 id="安装uv">安装uv</h3>
+                <pre><code class="language-shell"># macOS and Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
 
-uv init --python 3.12 --name diffusion
-uv pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+# Windows
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 配置uv的cache路径
+mkdir -p /workspace/envs /workspace/envs/uv-cache /workspace/envs/pythons
+export UV_CACHE_DIR=/workspace/envs/uv-cache
+export UV_PYTHON_INSTALL_DIR=/workspace/envs/pythons</code></pre>
+                <h3 id="创建虚拟环境">创建虚拟环境</h3>
+                <pre><code class="language-shell"># uv安装python 3.12
+uv python install 3.12  # 会安装到UV_PYTHON_INSTALL_DIR中
+
+# uv创建虚拟环境
+uv venv --python 3.12 /workspace/envs/verl-py312-cu128-torch280</code></pre>
+                <h3 id="激活环境，安装torch">激活环境，安装torch</h3>
+                <pre><code class="language-shell">source /workspace/envs/verl-py312-cu128-torch280/bin/activate
+uv pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128</code></pre>
+                <h3 id="安装必要的依赖">安装必要的依赖</h3>
+                <pre><code class="language-shell"># 安装flash-attn2
+# https://github.com/Dao-AILab/flash-attention/releases/tag/v2.8.3
+wget -nv https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.1/flash_attn-2.8.1+cu12torch2.8cxx11abiFALSE-cp312-cp312-linux_x86_64.whl
+uv pip install --no-cache-dir flash_attn-2.8.1+cu12torch2.8cxx11abiFALSE-cp312-cp312-linux_x86_64.whl
 
 uv pip install --upgrade --no-deps "tokenizers&gt;=0.22.0,&lt;=0.23.0" trl==0.22.2
 uv pip install transformers==5.5.0
 uv pip install --no-build-isolation flash-linear-attention causal_conv1d==1.6.0
-uv pip install --no-deps "apache-tvm-ffi==0.1.9" "tilelang==0.1.8"
-uv pip install --no-deps --upgrade "torchao&gt;=0.16.0"
-
-
-
-# https://github.com/Dao-AILab/flash-attention/releases/tag/v2.8.3
-wget https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl
-
-uv pip install flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl</code></pre>
+uv pip install --no-deps "apache-tvm-ffi==0.1.9" "tilelang==0.1.8"</code></pre>
+                </section><section class="post-section" id="bugs"><h2 data-heading-id="bugs">Bugs</h2>
+                <h4 id="1-oserror-libz3so-cannot-open-shared-object-file-no-such-file-or-directory">1. OSError: libz3.so: cannot open shared object file: No such file or directory</h4>
+                <p>解决办法：</p>
+                <pre><code class="language-shell">sudo apt-get update
+sudo apt-get install libz3-dev</code></pre></section>
                 </div>
 
                 <div data-component="post-navigation"></div>
