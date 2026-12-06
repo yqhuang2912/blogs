@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-06T07:04:20.543Z",
-  "postCount": 31,
+  "generatedAt": "2026-12-06T07:04:42.429Z",
+  "postCount": 30,
   "posts": [
     {
       "id": "11419",
@@ -1019,30 +1019,6 @@
       ],
       "link": "posts/policy-gradient.html",
       "metaText": "2025-11-11 | 分类：人工智能,数学研究 | 标签：数学推导,强化学习"
-    },
-    {
-      "id": "11389",
-      "slug": "verl-code-preview",
-      "title": "VERL代码走读",
-      "createdAt": "2025-11-10",
-      "day": "10",
-      "month": "Nov",
-      "categories": [
-        "工程实践",
-        "人工智能"
-      ],
-      "tags": [
-        "VERL",
-        "动手实践"
-      ],
-      "summary": [
-        {
-          "type": "p",
-          "html": "VERL代码走读"
-        }
-      ],
-      "link": "posts/verl-code-preview.html",
-      "metaText": "2025-11-10 | 分类：工程实践,人工智能 | 标签：VERL,动手实践"
     },
     {
       "id": "11388",
