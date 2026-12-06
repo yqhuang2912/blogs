@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T07:08:07.211Z",
+  "generatedAt": "2026-12-06T08:47:53.915Z",
   "postCount": 27,
   "posts": [
     {
@@ -635,7 +635,7 @@
       "summary": [
         {
           "type": "p",
-          "html": "我们在调用大模型时，通常会设置两个参数：Temperature和Top-p。我们上网一查，都会说这两个参数可以控制大模型输出的随机性和多样性。但是，关于这两个参数的细节一直没有去了解，今天看了一个<a href=\"https://www.bilibili.com/video/BV1taSFBNEG4/?spm_id_from=333.337.search-card.all.click&amp;vd_source=af1e89d4624a6f02ed73e2312d492273\">视频</a>，才对这两个参数为什么会影响大模型输出的随机性和多样性有了比较详细的了解，这里记录一下。"
+          "html": "在调用大模型时通常会设置两个参数：<code>Temperature</code>和<code>Top-p</code>，之前只是简单了解这两个参数可以控制大模型输出的随机性和多样性。但是，关于这两个参数的细节一直没有去了解，今天看了一个<a href=\"https://www.bilibili.com/video/BV1taSFBNEG4/?spm_id_from=333.337.search-card.all.click&amp;vd_source=af1e89d4624a6f02ed73e2312d492273\">视频</a>，才对这两个参数为什么会影响大模型输出的随机性和多样性有了比较深入地了解，这里记录一下。"
         },
         {
           "type": "h2",
@@ -647,7 +647,7 @@
         },
         {
           "type": "p",
-          "html": "这其实是一个分类问题，我们假设整个Vocabulary（即所有可能的token）是$V$，那么大模型在第$i$步做的事情就是依据前面的$i-1$个token，从$V$中选择一个token作为第$i$个token的预测。"
+          "html": "这本质上是一个分类问题，我们假设所有可能的token是组成的集合是$V$，也就是词表Vocabulary，那么大模型在第$i$步做的事情就是依据前面的$i-1$个token，从$V$中选择一个token作为第$i$个token的预测。"
         }
       ],
       "link": "posts/llm-temperature-topp.html",
