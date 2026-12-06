@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-06T07:02:41.626Z",
-  "postCount": 33,
+  "generatedAt": "2026-12-06T07:03:54.474Z",
+  "postCount": 32,
   "posts": [
     {
       "id": "11419",
@@ -1073,29 +1073,6 @@
       ],
       "link": "posts/ct-recon-basic.html",
       "metaText": "2025-11-07 | 分类：计算成像 | 标签：技术分享"
-    },
-    {
-      "id": "11386",
-      "slug": "sft-finetune-qwen2_5vl-7b",
-      "title": "使用SFT微调Qwen2.5-VL-7B模型",
-      "createdAt": "2025-11-07",
-      "day": "7",
-      "month": "Nov",
-      "categories": [
-        "人工智能",
-        "工程实践"
-      ],
-      "tags": [
-        "模型微调"
-      ],
-      "summary": [
-        {
-          "type": "p",
-          "html": "使用SFT微调Qwen2.5-VL-7B模型"
-        }
-      ],
-      "link": "posts/sft-finetune-qwen2_5vl-7b.html",
-      "metaText": "2025-11-07 | 分类：人工智能,工程实践 | 标签：模型微调"
     },
     {
       "id": "11408",
