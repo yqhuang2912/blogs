@@ -1,13 +1,15 @@
 ---
-title: "大模型输出的随机性和多样性"
+title: 大模型输出的随机性和多样性
 createdAt: 2025-11-30
 categories:
   - 人工智能
 tags:
   - 大模型
   - 技术分享
+draft: false
 ---
-我们在调用大模型时，通常会设置两个参数：Temperature和Top-p。我们上网一查，都会说这两个参数可以控制大模型输出的随机性和多样性。但是，关于这两个参数的细节一直没有去了解，今天看了一个[视频](https://www.bilibili.com/video/BV1taSFBNEG4/?spm_id_from=333.337.search-card.all.click&vd_source=af1e89d4624a6f02ed73e2312d492273)，才对这两个参数为什么会影响大模型输出的随机性和多样性有了比较详细的了解，这里记录一下。
+
+在调用大模型时通常会设置两个参数：`Temperature`和`Top-p`，之前只是简单了解这两个参数可以控制大模型输出的随机性和多样性。但是，关于这两个参数的细节一直没有去了解，今天看了一个[视频](https://www.bilibili.com/video/BV1taSFBNEG4/?spm_id_from=333.337.search-card.all.click&vd_source=af1e89d4624a6f02ed73e2312d492273)，才对这两个参数为什么会影响大模型输出的随机性和多样性有了比较深入地了解，这里记录一下。
 
 ## 大模型是怎么输出的？
 目前主流的大模型都是使用Next-Token-Prediction (NTP)这种范式，其本质上是给定前面的tokens，预测下一个token的条件概率分布：
@@ -16,11 +18,13 @@ P(t_i|t_{<i})=\text{softmax}(\mathbf{z}_i) \tag{1}
 $$
 其中，$\mathbf{z}_i=\text{LLM}_{\theta}(t_{<i}) \in \mathbb{R}^{|V|}$是第$i$步输出的logits，$t_{<i}$是前面的tokens，$P(t_i|t_{<i})$是$t_i$给定$t_{<i}$的条件概率，$\theta$是模型的参数，$|V|$是词表的大小。
 
-这其实是一个分类问题，我们假设整个Vocabulary（即所有可能的token）是$V$，那么大模型在第$i$步做的事情就是依据前面的$i-1$个token，从$V$中选择一个token作为第$i$个token的预测。
+这本质上是一个分类问题，我们假设所有可能的token是组成的集合是$V$，也就是词表Vocabulary，那么大模型在第$i$步做的事情就是依据前面的$i-1$个token，从$V$中选择一个token作为第$i$个token的预测。
 
 <!-- more -->
 
-这个流程我们做AI的人肯定很熟悉，给定一个输入，让模型生成所有可能的类别（这里的类别就是$V$中的所有token）的置信度分数logits，然后对logits进行softmax归一化，得到每个token的概率分布。我们假设模型在预测第$i$个token时的输出logits为$\mathbf{z}_i$，则：
+这个流程我们做机器学习的的人肯定很熟悉，给定一个输入，让模型生成所有可能类别（这里的类别就是词表$V$中的所有token）的置信度分数logits，然后对logits使用softmax归一化，得到每个token的概率分布。
+
+我们假设模型在预测第$i$个token时的输出logits为$\mathbf{z}_i$，则：
 $$
 \mathbf{z}_i = \text{LLM}_{\theta}(t_{<i}) = \begin{bmatrix}
     z^{0}_{i} \\
@@ -33,7 +37,7 @@ $$
 $$
 P(t_i=v_k|t_{<i}) = \text{softmax}(\mathbf{z}_i)[k] = \frac{\exp(z^{k}_{i})}{\sum_{j=0}^{|V|-1} \exp(z^{j}_{i})} \tag{3}
 $$
-举个例子来说，假设$V$是一个包含4个token的词表$V=\{数学家,物理学家,音乐家,教育家\}$，第$i$个token之前的句子为：<span style="color:red;">"牛顿是一个"</span>，模型在第$i$步的输出logits为：
+举个例子来说，假设$V$是一个包含4个token的词表$V=\{数学家:0,物理学家:1,音乐家:2,教育家:3\}$，第$i$个token之前的句子为：`牛顿是一个`，模型在第$i$步的输出logits为：
 $$
 \mathbf{z}_i = \begin{bmatrix}
     z^0_i=数学家 \\
@@ -56,20 +60,20 @@ $$
     & P(教育家|牛顿是一个) = \frac{e^{1.0}}{e^{5.0}+e^{5.2}+e^{0.2}+e^{1.0}} = 0.008 \\
 \end{aligned} \tag{5}
 $$
-这说明在“合理答案”里，模型不只给出了一个点预测，而是给出了一个分布。
+这说明在所有可能的答案里，模型不只给出了一个点预测，而是给出了一个分布。
 
 ## 选择哪一个token作为第$i$个token的预测结果？
-按照我们之前做分类任务的经验，我们会选择概率最大的类别作为预测结果。在上面的例子中会选择<span style="color:red;">"物理学家"</span>作为第$i$个token的预测结果，因为$P(物理学家|牛顿是一个)$最高。如果我们每一步都取最大概率token：
+按照我们之前做分类任务的经验，我们会选择概率最大的类别作为预测结果。在上面的例子中会选择`物理学家`作为第$i$个token的预测结果，因为$P(物理学家|牛顿是一个)$最高。如果我们每一步都取最大概率token：
 $$
 t_i = \arg\max_{k \in V} P(t_i=v_k|t_{<i}) = \arg\max_{k \in V} \text{softmax}(\mathbf{z}_i)[k] = v_{argmax} \tag{6}
 $$
-其中，$v_{argmax}$是使$P(t_i=v_{argmax}|t_{<i})$最大的$v_k$，这叫**贪心解码（greedy decoding）**。但是，常识告诉我们，<span style="color:red;">"数学家"</span>也是一个正确的结果，因为牛顿同样是一个数学家。如果只选择概率最高的类别作为预测结果，模型每次都只会选择<span style="color:red;">"物理学家"</span>，而抛弃了<span style="color:red;">"数学家"</span>这个同样合理且正确的结果。也就是说，只选择概率最高的类别作为预测结果，会降低模型输出的多样性（同样prompt基本永远得到同样结果）。
+其中，$v_{argmax}$是使$P(t_i=v_{argmax}|t_{<i})$最大的$v_k$，这叫**贪心解码（greedy decoding）**。但是，常识告诉我们，`数学家`也是一个合理的结果，因为牛顿同样是一个数学家。如果只选择概率最高的类别作为预测结果，模型每次都只会选择`物理学家`，而抛弃了`数学家`这个同样合理且正确的结果。也就是说，只选择概率最高的类别作为预测结果，会降低模型输出的多样性（同样prompt基本永远得到同样结果）。
 
 那我们如何增加模型输出的多样性呢？这个问题的本质就是从词表$V$中选择第$i$个token时不再只选择概率最高的类别，而是让其他的token也有机会被选择。有随机性的选择，用数学的语言来表达就是从某个分布中采样一个token作为第$i$个token的预测结果：
 $$
 t_i \sim p(\cdot) \tag{7}
 $$
-其中，$t_i$是第$i$个token的采样结果，$\sim$表示采样，$p(\cdot)$是第$i$个token的概率分布。这样一来，即使模型的输出logits不变，但是由于采样的随机性，在做第$i$步的预测时，也有可能选择到非概率最高的token。所以，**多样性来自于采样的随机性**。
+其中，$t_i$是第$i$个token的采样结果，$\sim$表示采样，$p(\cdot)$是第$i$个token的概率分布。这样一来，即使模型的输出logits不变，由于采样的随机性，在做第$i$步的预测时，也有可能选择到非概率最高的token。所以，**多样性来自于采样的随机性**。
 
 ### 多项式采样
 那么，该从什么分布中采样呢？一个最直观的想法是直接将Softmax输出的概率看成一个多项式分布（Categorical Distribution），然后从这个分布中采样一个token作为第$i$个token的预测结果：
