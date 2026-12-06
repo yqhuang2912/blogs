@@ -1140,6 +1140,11 @@ mjx-container[display="true"] {
     transition: background-color var(--dur-micro) var(--ease-standard);
 }
 
+.post-header:has(h1.post-title) {
+    --post-title-size: 19px;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+}
+
 .post-header-aside,
 .post-header-content {
     display: contents;
@@ -1155,6 +1160,13 @@ mjx-container[display="true"] {
     margin-top: 2px;
     border-radius: 3px;
     overflow: hidden;
+}
+
+.post-header:has(h1.post-title) .post-date-badge {
+    width: 40px;
+    height: 42px;
+    grid-template-rows: 22px 20px;
+    margin-top: 2px;
 }
 
 .badge-day,
@@ -1251,7 +1263,8 @@ h1.post-title {
 
 /* 窄屏：日期徽章与右侧标题/元信息齐平，隐藏编辑与下载按钮，分类标签单行超出显示省略号 */
 @media (max-width: 600px) {
-    .post-header {
+    .post-header,
+    .post-header:has(h1.post-title) {
         --post-title-size: 15.5px;
         grid-template-columns: 36px minmax(0, 1fr);
         column-gap: 10px;
@@ -1259,7 +1272,12 @@ h1.post-title {
         padding: 8px 10px;
     }
 
-    .post-date-badge {
+    .post-header:has(h1.post-title) {
+        --post-title-size: 16.5px;
+    }
+
+    .post-date-badge,
+    .post-header:has(h1.post-title) .post-date-badge {
         grid-area: 1 / 1 / 3 / 2;
         width: 36px;
         height: 37px;
@@ -1330,80 +1348,6 @@ h1.post-title {
 
     .post-header-aside .post-actions {
         display: none;
-    }
-}
-
-/* 单篇文章与写作台预览共用题头，首页列表沿用紧凑布局。 */
-@media screen {
-    .post-header:has(h1.post-title) {
-        --date-width: 48px;
-        --date-ink: color-mix(in srgb, var(--accent-orange) 65%, var(--ink-primary));
-        grid-template-columns: var(--date-width) minmax(0, 1fr) auto;
-        gap: 5px 14px;
-        padding: 2px 0 15px;
-        margin-bottom: 20px;
-        border-radius: 0;
-        border-bottom: 1px solid var(--border-heading);
-        background: transparent;
-
-        & .post-date-badge {
-            width: var(--date-width);
-            height: auto;
-            margin-top: 2px;
-            grid-template-rows: 17px 32px;
-            border-top: 2px solid var(--date-ink);
-            border-radius: 2px 2px 5px 5px;
-            background: var(--post-header-bg);
-        }
-
-        & .badge-month {
-            grid-row: 1;
-            align-self: end;
-            font: 700 10px/1.2 system-ui, sans-serif;
-            letter-spacing: .1em;
-            color: var(--date-ink);
-            background: transparent;
-        }
-
-        & .badge-day {
-            grid-row: 2;
-            color: var(--ink-primary);
-            background: transparent;
-            font-size: 24px;
-        }
-
-        & h1.post-title {
-            grid-area: 1 / 2 / 2 / -1;
-            color: var(--accent-strong);
-            font-family: Georgia, "Songti SC", "Noto Serif CJK SC", serif;
-            font-size: clamp(1.375rem, 1rem + 1.85cqi, 1.875rem);
-            line-height: 1.3;
-            text-wrap: balance;
-            overflow: visible;
-        }
-
-        & .post-meta:not(:empty) {
-            grid-area: 2 / 2 / 3 / 3;
-            align-self: center;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 2px 1em;
-            color: var(--ink-muted);
-            line-height: 1.65;
-            white-space: normal;
-            overflow: visible;
-            overflow-wrap: anywhere;
-        }
-
-        & .post-meta .meta-item {
-            min-width: 0;
-            margin: 0;
-        }
-
-        & .post-actions {
-            grid-area: 2 / 3;
-            gap: 0;
-        }
     }
 }
 
@@ -4186,6 +4130,10 @@ code {
 
     .post-header {
         --post-title-size: 15.5px;
+    }
+
+    .post-header:has(h1.post-title) {
+        --post-title-size: 16.5px;
     }
 
     .top-bar-container {
