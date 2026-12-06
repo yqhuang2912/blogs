@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-06T07:06:53.341Z",
-  "postCount": 29,
+  "generatedAt": "2026-12-06T07:07:45.360Z",
+  "postCount": 28,
   "posts": [
     {
       "id": "11419",
@@ -233,33 +233,6 @@
       ],
       "link": "posts/asr-intro.html",
       "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别"
-    },
-    {
-      "id": "11413",
-      "slug": "asr-neural-language-model",
-      "title": "02 神经网络语言模型",
-      "createdAt": "2026-09-17",
-      "day": "17",
-      "month": "Sep",
-      "categories": [
-        "人工智能"
-      ],
-      "tags": [
-        "语音识别",
-        "语言模型"
-      ],
-      "summary": [
-        {
-          "type": "h2",
-          "html": "一、ngram还有什么问题"
-        },
-        {
-          "type": "h3",
-          "html": "1.1 <strong>平滑的本质是忘掉更多</strong>"
-        }
-      ],
-      "link": "posts/asr-neural-language-model.html",
-      "metaText": "2026-09-17 | 分类：人工智能 | 标签：语音识别,语言模型"
     },
     {
       "id": "11410",
