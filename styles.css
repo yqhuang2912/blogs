@@ -76,15 +76,15 @@
     --badge-month-bg: #BED53D;
     --badge-month-ink: #fff;
 
-    --blockquote-bg: #f2f2f2;
-    --blockquote-ink: #333;
-    --blockquote-border: #ddd;
+    --blockquote-bg: #f8f7f3;
+    --blockquote-ink: #3c434d;
+    --blockquote-border: #8cad42;
     --cite-bg: #fff;
     --cite-ink: #7a7a7a;
 
-    --inline-code-bg: #f3f5f8;
-    --inline-code-border: rgba(15, 23, 42, 0.07);
-    --inline-code-ink: #b8254c;
+    --inline-code-bg: #f2f4f7;
+    --inline-code-border: transparent;
+    --inline-code-ink: #a62247;
     --code-ink: #1f2937;
     --code-border: rgba(15, 23, 42, 0.08);
     --code-gutter-border: rgba(15, 23, 42, 0.12);
@@ -206,15 +206,15 @@
         --badge-month-bg: #8fa628;
         --badge-month-ink: #f8faec;
 
-        --blockquote-bg: #232730;
-        --blockquote-ink: #d4dbe4;
-        --blockquote-border: #363d49;
+        --blockquote-bg: #20252e;
+        --blockquote-ink: #cbd3df;
+        --blockquote-border: #7ea53b;
         --cite-bg: #20242c;
         --cite-ink: #a2adbc;
 
         --code-bg: #161a22;
         --inline-code-bg: #252b36;
-        --inline-code-border: rgba(255, 255, 255, 0.08);
+        --inline-code-border: transparent;
         --inline-code-ink: #f48fb1;
         --code-ink: #e2e8f0;
         --code-border: rgba(255, 255, 255, 0.08);
@@ -325,6 +325,13 @@ body {
     font-size: 12px;
 }
 
+@media screen and (prefers-color-scheme: dark) {
+    body {
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+}
+
 /* 顶部细阅读进度条（仅文章页挂载，纯 GPU scaleX） */
 .reading-progress {
     position: fixed;
@@ -401,6 +408,7 @@ mjx-container[display="true"] {
     max-width: none;
     overflow: visible;
     will-change: transform;
+    margin: 18px 0 !important;
 }
 
 /* 顶部导航条 */
@@ -1087,7 +1095,7 @@ mjx-container[display="true"] {
 /* 文章头部组件 - 可复用 */
 .post-header {
     container: post-header / inline-size;
-    --post-action-size: 22px;
+    --post-action-size: 28px;
     --post-title-size: 17px;
     display: grid;
     grid-template-columns: 38px minmax(0, 1fr) auto;
@@ -1167,6 +1175,7 @@ mjx-container[display="true"] {
     margin: 0;
     line-height: 1.25;
     font-weight: 700;
+    text-wrap: balance;
     color: var(--accent-orange);
     white-space: nowrap;
     overflow: hidden;
@@ -1363,21 +1372,23 @@ h1.post-title {
 .single-post-content h2 {
     font-size: 21px;
     line-height: 1.35;
-    margin: 26px 0 11px 0;
+    margin: 34px 0 13px 0;
     font-weight: 700;
     color: var(--ink-primary);
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border-heading);
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border-hairline);
+    text-wrap: balance;
 }
 
 .single-post-content h3 {
     font-size: 16px;
     line-height: 1.4;
-    margin: 20px 0 8px 0;
-    font-weight: 700;
+    margin: 24px 0 9px 0;
+    font-weight: 600;
     color: var(--ink-primary);
     padding-bottom: 0;
     border-bottom: none;
+    text-wrap: balance;
 }
 
 .single-post-content h4 {
@@ -1523,11 +1534,18 @@ h1.post-title {
 .single-post-content a:link,
 .single-post-content a:visited {
     color: var(--link-article);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+    transition: color var(--dur-micro) var(--ease-standard),
+                text-decoration-color var(--dur-micro) var(--ease-standard);
 }
 
 .post-content a:hover,
 .single-post-content a:hover {
     color: var(--accent-orange);
+    text-decoration-color: currentColor;
 }
 
 .code-block {
@@ -2128,6 +2146,7 @@ h1.post-title {
     line-height: var(--article-line-height);
     margin-bottom: 8px;
     text-align: justify;
+    text-autospace: normal;
     overflow-wrap: anywhere;
 }
 
@@ -2163,25 +2182,26 @@ h1.post-title {
     color: var(--blockquote-ink);
     font-family: inherit;
     font-size: inherit;
-    border: 1px solid var(--blockquote-border);
-    margin: 0.5em 0 1em 0;
-    padding: 10px 15px;
+    border: 0;
+    border-left: 3px solid var(--blockquote-border);
+    margin: 16px 0;
+    padding: 11px 16px;
     line-height: inherit;
     font-style: normal;
-    border-radius: 3px;
+    border-radius: 0 6px 6px 0;
     overflow: hidden;
 }
 
 .post-content blockquote p,
 .single-post-content blockquote p {
-    margin: 4px 0 10px;
+    margin: 0 0 8px;
     font-size: inherit;
     line-height: inherit;
 }
 
 .post-content blockquote p:last-child,
 .single-post-content blockquote p:last-child {
-    margin-bottom: 4px;
+    margin-bottom: 0;
 }
 
 /* 引用（cite）样式 */
@@ -2225,7 +2245,16 @@ h1.post-title {
 }
 
 .post-content p {
-    margin-bottom: 12px;
+    margin-bottom: 14px;
+    text-wrap: pretty;
+}
+
+.post-content hr,
+.single-post-content hr {
+    border: 0;
+    height: 1px;
+    background: var(--border-hairline);
+    margin: 26px 0;
 }
 
 .post-content h2 {
@@ -2233,19 +2262,21 @@ h1.post-title {
     font-size: 20px;
     line-height: 1.35;
     font-weight: 700;
-    margin: 26px 0 11px 0;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border-heading);
+    margin: 32px 0 12px 0;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border-hairline);
+    text-wrap: balance;
 }
 
 .post-content h3 {
     color: var(--ink-primary);
     font-size: 16px;
     line-height: 1.4;
-    font-weight: 700;
-    margin: 20px 0 9px 0;
+    font-weight: 600;
+    margin: 24px 0 9px 0;
     padding-bottom: 0;
     border-bottom: none;
+    text-wrap: balance;
 }
 
 .post-content h4 {
@@ -2281,15 +2312,27 @@ h1.post-title {
 
 .post-content li,
 .single-post-content li {
-    margin-bottom: 5px;
+    margin-bottom: 6px;
 }
 
-.read-more {
+.post-content li::marker,
+.single-post-content li::marker {
+    color: var(--ink-subtle);
+}
+
+.post-content .read-more,
+.post-content .read-more:link,
+.post-content .read-more:visited,
+.read-more,
+.read-more:link,
+.read-more:visited {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     color: var(--link-article);
-    font-size: var(--article-font-size);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
     transition: color var(--dur-micro) var(--ease-standard),
                 transform var(--dur-press) var(--ease-spring);
 }
@@ -2332,7 +2375,7 @@ h1.post-title {
     align-self: center;
     display: inline-flex;
     align-items: center;
-    gap: 0;
+    gap: 2px;
     margin-left: auto;
 }
 
@@ -3409,10 +3452,10 @@ h1.post-title {
     transform: translate3d(0, 0, 0) scale(0.93);
 }
 
-/* 代码块内联样式 */
+/* 代码块内联样式（无边框轻量胶囊，与中英文正文自然融合） */
 code {
     background-color: var(--inline-code-bg);
-    border: 1px solid var(--inline-code-border);
+    border: 0;
     padding: 0.12em 0.42em;
     border-radius: 4px;
     font-family: var(--code-font-family);
@@ -4025,21 +4068,37 @@ code {
         display: none;
     }
 
+    .top-bar {
+        margin: 0;
+        padding: 5px 14px;
+        background: var(--bg-header-start);
+    }
+
+    .top-bar-container {
+        padding: 0;
+    }
+
     .main-header {
-        padding: 12px 6px 10px;
+        margin: 0;
+        padding: 10px 14px 12px;
+        border-radius: 0;
+        box-shadow: none;
     }
 
     .header-container {
         flex-direction: row;
         gap: 12px;
+        padding: 0;
         align-items: center;
         justify-content: space-between;
     }
 
     .main-content {
         flex-direction: column;
-        padding: 12px;
-        gap: 12px;
+        margin: 0;
+        border-radius: 0;
+        padding: 14px 16px 24px;
+        gap: 14px;
     }
 
     .wrapper {
