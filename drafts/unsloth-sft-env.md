@@ -1,15 +1,15 @@
 ---
-title: "unsloth+SFT环境"
+title: unsloth+SFT环境
 createdAt: 2026-09-17
 categories:
   - 工程实践
 tags:
   - 模型微调
+draft: false
 slug: unsloth-sft-env
 ---
 
-
-* base容器：runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404
+base容器：runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404
 
 torch 2.8 对应的 flash attention 2：
 
