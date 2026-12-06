@@ -74,19 +74,26 @@
         docActionsWrap: document.getElementById('doc-actions-wrap'),
         docActionsBtn: document.getElementById('doc-actions-btn'),
         docActionsMenu: document.getElementById('doc-actions-menu'),
+        docViewLiveLink: document.getElementById('doc-view-live-link'),
         docActionsSep: document.getElementById('doc-actions-sep'),
         unpublishBtn: document.getElementById('unpublish-btn'),
         deleteDraftBtn: document.getElementById('delete-draft-btn'),
         newDraftBtn: document.getElementById('new-draft-btn'),
+        sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+        workspace: document.getElementById('editor-workspace'),
         filterInput: document.getElementById('draft-filter-input'),
+        filterClearBtn: document.getElementById('draft-filter-clear'),
+        filterCount: document.getElementById('draft-filter-count'),
         draftList: document.getElementById('draft-list'),
         metaTitle: document.getElementById('meta-title'),
         metaToggleBtn: document.getElementById('meta-toggle-btn'),
+        metaCollapse: document.getElementById('meta-collapse'),
         metaFields: document.getElementById('meta-fields'),
         metaDate: document.getElementById('meta-date'),
         metaCategoryDropdownEl: document.getElementById('meta-category-dropdown'),
         metaTags: document.getElementById('meta-tags'),
         metaIsDraft: document.getElementById('meta-is-draft'),
+        metaStatusPill: document.getElementById('meta-status-pill'),
         editorScroll: document.getElementById('editor-scroll'),
         markdownBackdrop: document.getElementById('markdown-backdrop'),
         textColorBtn: document.getElementById('text-color-btn'),
@@ -122,7 +129,10 @@
         previewMeta: document.getElementById('preview-meta'),
         previewContent: document.getElementById('preview-content'),
         statWords: document.getElementById('stat-words'),
+        statReadtime: document.getElementById('stat-readtime'),
+        statReadtimeDot: document.getElementById('stat-readtime-dot'),
         statCursor: document.getElementById('stat-cursor'),
+        statSaveMobile: document.getElementById('stat-save-mobile'),
         syncScrollCheckbox: document.getElementById('sync-scroll-checkbox'),
         uploadImageBtn: document.getElementById('upload-image-btn'),
         imageFileInput: document.getElementById('image-file-input'),
@@ -143,6 +153,97 @@
         confirmOkBtn: document.getElementById('confirm-modal-ok'),
         toastStack: document.getElementById('toast-stack'),
     };
+
+    const cachedFormatBtns = Array.from(document.querySelectorAll('[data-fmt]'));
+    const cachedToolbarBtns = Array.from(
+        document.querySelectorAll('[data-fmt], #upload-image-btn, #text-color-btn, #table-tool-btn'),
+    );
+    const overlayStates = new WeakMap();
+
+    function getOverlayState(el) {
+        let entry = overlayStates.get(el);
+        if (!entry) {
+            entry = {
+                open: Boolean(el.classList.contains('is-open') && !el.hasAttribute('hidden')),
+                rafId: null,
+                timerId: null,
+            };
+            overlayStates.set(el, entry);
+        }
+        return entry;
+    }
+
+    function isOverlayOpen(el) {
+        if (!el) {
+            return false;
+        }
+        return getOverlayState(el).open;
+    }
+
+    function setOverlayOpen(el, open, { duration = 110, restoreFocusTo = null } = {}) {
+        if (!el) {
+            return;
+        }
+        const wantOpen = Boolean(open);
+        const entry = getOverlayState(el);
+        if (entry.open === wantOpen) {
+            if (wantOpen && !el.hasAttribute('hidden') && (el.classList.contains('is-open') || entry.rafId !== null)) {
+                return;
+            }
+            if (!wantOpen && el.hasAttribute('hidden') && !el.classList.contains('is-open') && entry.timerId === null) {
+                return;
+            }
+        }
+        if (entry.rafId !== null) {
+            window.cancelAnimationFrame(entry.rafId);
+            entry.rafId = null;
+        }
+        if (entry.timerId !== null) {
+            window.clearTimeout(entry.timerId);
+            entry.timerId = null;
+        }
+        entry.open = wantOpen;
+
+        if (wantOpen) {
+            el.inert = false;
+            const wasHidden = el.hasAttribute('hidden');
+            if (wasHidden) {
+                el.removeAttribute('hidden');
+            }
+            if (!wasHidden || prefersReducedMotion()) {
+                el.classList.add('is-open');
+            } else {
+                entry.rafId = window.requestAnimationFrame(() => {
+                    entry.rafId = null;
+                    if (entry.open) {
+                        el.classList.add('is-open');
+                    }
+                });
+            }
+            return;
+        }
+
+        // 关闭瞬间立刻 inert，防止退场动画期间 Tab 聚焦到正在消失的控件
+        el.inert = true;
+        if (el.contains(document.activeElement)) {
+            if (restoreFocusTo && typeof restoreFocusTo.focus === 'function' && !restoreFocusTo.disabled) {
+                restoreFocusTo.focus();
+            } else if (typeof document.activeElement?.blur === 'function') {
+                document.activeElement.blur();
+            }
+        }
+        el.classList.remove('is-open');
+        if (el.hasAttribute('hidden') || prefersReducedMotion()) {
+            el.setAttribute('hidden', '');
+            return;
+        }
+        entry.timerId = window.setTimeout(() => {
+            entry.timerId = null;
+            if (!entry.open) {
+                el.setAttribute('hidden', '');
+            }
+        }, duration);
+    }
 
     function escapeHtml(value) {
         return String(value ?? '').replace(/[&<>"']/g, (char) => {
@@ -463,13 +564,14 @@
                 opt.appendChild(check);
 
                 opt.addEventListener('click', () => {
-                    if (selected.includes(cat)) {
-                        selected = selected.filter((item) => item !== cat);
-                    } else {
+                    const nextSelected = !selected.includes(cat);
+                    if (nextSelected) {
                         selected = [...selected, cat];
+                    } else {
+                        selected = selected.filter((item) => item !== cat);
                     }
+                    opt.setAttribute('aria-selected', String(nextSelected));
                     renderTrigger();
-                    renderMenu();
                     onChange(selected.slice());
                 });
                 menu.appendChild(opt);
@@ -483,9 +585,9 @@
             isOpen = false;
             rootEl.classList.remove('is-open');
             trigger.setAttribute('aria-expanded', 'false');
-            menu.setAttribute('hidden', '');
+            setOverlayOpen(menu, false, { restoreFocusTo: restoreFocus ? trigger : null });
             openCategoryDropdowns.delete(api);
-            if (restoreFocus) {
+            if (restoreFocus && document.activeElement !== trigger) {
                 trigger.focus();
             }
         };
@@ -500,7 +602,7 @@
             renderMenu();
             rootEl.classList.add('is-open');
             trigger.setAttribute('aria-expanded', 'true');
-            menu.removeAttribute('hidden');
+            setOverlayOpen(menu, true);
             openCategoryDropdowns.add(api);
         };
 
@@ -552,11 +654,38 @@
         return parseCommaList(els.metaTags.value);
     }
 
+    function syncPublishedLinks(href) {
+        if (href) {
+            els.openPublishedLink.href = href;
+            els.openPublishedLink.removeAttribute('hidden');
+            if (els.docViewLiveLink) {
+                els.docViewLiveLink.href = href;
+                els.docViewLiveLink.removeAttribute('hidden');
+            }
+        } else {
+            els.openPublishedLink.setAttribute('hidden', '');
+            if (els.docViewLiveLink) {
+                els.docViewLiveLink.setAttribute('hidden', '');
+            }
+        }
+    }
+
+    let lastActionButtonsKey = '';
+    let lastSaveStateKey = '';
+
     function syncActionButtons() {
         const busy = state.saving || state.publishing || state.mutating;
         const hasDoc = Boolean(state.activeSlug);
         const isPublished = Boolean(hasDoc && state.activeDraft?.published && !state.pendingUnpublishedSlugs.has(state.activeSlug));
+        const isDraftFlag = Boolean(els.metaIsDraft?.checked);
+        const key = `${hasDoc ? 1 : 0}|${busy ? 1 : 0}|${state.saving ? 1 : 0}|${state.dirty ? 1 : 0}|${isPublished ? 1 : 0}|${isDraftFlag ? 1 : 0}`;
+        if (key === lastActionButtonsKey) {
+            return;
+        }
+        lastActionButtonsKey = key;
+
         els.saveBtn.disabled = !hasDoc || busy || !state.dirty;
+        els.saveBtn.textContent = state.saving ? '保存中…' : '保存';
         els.publishBtn.disabled = !hasDoc || busy;
         if (els.docActionsBtn) {
             els.docActionsBtn.disabled = !hasDoc || busy;
@@ -570,34 +699,102 @@
                 els.docActionsSep?.setAttribute('hidden', '');
             }
         }
-        document.querySelectorAll('[data-fmt], #upload-image-btn, #text-color-btn, #table-tool-btn').forEach((btn) => {
-            btn.disabled = !hasDoc || busy;
-        });
+        if (els.metaStatusPill) {
+            if (!hasDoc) {
+                els.metaStatusPill.textContent = '';
+                els.metaStatusPill.className = 'ed-meta-status-pill';
+                els.metaStatusPill.disabled = true;
+                els.metaStatusPill.removeAttribute('aria-pressed');
+                els.metaStatusPill.removeAttribute('title');
+            } else if (isPublished) {
+                els.metaStatusPill.textContent = '已发布 · 可在「⋯」中撤回';
+                els.metaStatusPill.className = 'ed-meta-status-pill is-published';
+                els.metaStatusPill.disabled = true;
+                els.metaStatusPill.removeAttribute('aria-pressed');
+                els.metaStatusPill.title = '文章已发布在线上，可在右上角「⋯」菜单中撤回发布';
+            } else if (isDraftFlag) {
+                els.metaStatusPill.textContent = '草稿 · 点击标记待发布';
+                els.metaStatusPill.className = 'ed-meta-status-pill is-draft';
+                els.metaStatusPill.disabled = busy;
+                els.metaStatusPill.setAttribute('aria-pressed', 'true');
+                els.metaStatusPill.title = '当前为草稿状态；点击切换为「待发布」（发布时不再二次确认）';
+            } else {
+                els.metaStatusPill.textContent = '待发布 · 点击转为草稿';
+                els.metaStatusPill.className = 'ed-meta-status-pill is-ready';
+                els.metaStatusPill.disabled = busy;
+                els.metaStatusPill.setAttribute('aria-pressed', 'false');
+                els.metaStatusPill.title = '已就绪待发布；点击可重新标为草稿';
+            }
+        }
+        const toolbarDisabled = !hasDoc || busy;
+        for (let i = 0; i < cachedToolbarBtns.length; i += 1) {
+            cachedToolbarBtns[i].disabled = toolbarDisabled;
+        }
     }
 
     function setDirty(dirty) {
         state.dirty = Boolean(dirty);
-        if (!state.activeSlug) {
-            els.saveState.textContent = '';
-            els.saveState.className = 'ed-save-state';
-            syncActionButtons();
-            return;
-        }
-        if (state.saving) {
-            els.saveState.textContent = '保存中…';
-            els.saveState.className = 'ed-save-state';
-        } else if (state.dirty) {
-            els.saveState.textContent = '● 未保存';
-            els.saveState.className = 'ed-save-state is-dirty';
-        } else {
-            els.saveState.textContent = '已保存';
-            els.saveState.className = 'ed-save-state is-saved';
+        const saveKey = !state.activeSlug
+            ? 'empty'
+            : (state.saving ? 'saving' : (state.dirty ? 'dirty' : 'saved'));
+        if (saveKey !== lastSaveStateKey) {
+            lastSaveStateKey = saveKey;
+            if (saveKey === 'empty') {
+                els.saveState.textContent = '';
+                els.saveState.className = 'ed-save-state';
+                if (els.statSaveMobile) {
+                    els.statSaveMobile.textContent = '';
+                    els.statSaveMobile.className = 'ed-stat-save-mobile';
+                }
+            } else if (saveKey === 'saving') {
+                els.saveState.textContent = '保存中…';
+                els.saveState.className = 'ed-save-state is-saving';
+                if (els.statSaveMobile) {
+                    els.statSaveMobile.textContent = '保存中…';
+                    els.statSaveMobile.className = 'ed-stat-save-mobile is-saving';
+                }
+            } else if (saveKey === 'dirty') {
+                els.saveState.textContent = '● 未保存';
+                els.saveState.className = 'ed-save-state is-dirty';
+                if (els.statSaveMobile) {
+                    els.statSaveMobile.textContent = '● 未保存';
+                    els.statSaveMobile.className = 'ed-stat-save-mobile is-dirty';
+                }
+            } else {
+                els.saveState.textContent = '✓ 已保存';
+                els.saveState.className = 'ed-save-state is-saved';
+                if (els.statSaveMobile) {
+                    els.statSaveMobile.textContent = '✓ 已保存';
+                    els.statSaveMobile.className = 'ed-stat-save-mobile is-saved';
+                }
+            }
         }
         syncActionButtons();
     }
 
+    let collapseSidebarForNarrow = null;
+
+    function syncDraftListActive(slug, { loading = false } = {}) {
+        const items = els.draftList?.querySelectorAll('.ed-draft-item');
+        if (!items || !items.length) {
+            return;
+        }
+        items.forEach((btn) => {
+            const matched = btn.dataset.slug === slug;
+            btn.classList.toggle('is-active', matched);
+            btn.classList.toggle('is-loading', Boolean(loading && matched));
+        });
+    }
+
     function renderDraftList() {
         const keyword = els.filterInput.value.trim().toLowerCase();
+        if (els.filterClearBtn) {
+            if (keyword) {
+                els.filterClearBtn.removeAttribute('hidden');
+            } else {
+                els.filterClearBtn.setAttribute('hidden', '');
+            }
+        }
         const filtered = state.drafts.filter((item) => {
             if (!keyword) {
                 return true;
@@ -610,6 +807,14 @@
             ].join(' ').toLowerCase();
             return haystack.includes(keyword);
         });
+        if (els.filterCount) {
+            if (keyword) {
+                els.filterCount.textContent = `找到 ${filtered.length} / ${state.drafts.length} 篇`;
+                els.filterCount.removeAttribute('hidden');
+            } else {
+                els.filterCount.setAttribute('hidden', '');
+            }
+        }
 
         els.draftList.innerHTML = '';
         if (!filtered.length) {
@@ -664,7 +869,15 @@
             meta.appendChild(badge);
             btn.appendChild(meta);
 
-            btn.addEventListener('click', () => openDraft(item.slug));
+            btn.addEventListener('click', () => {
+                if (item.slug === state.activeSlug) {
+                    if (typeof collapseSidebarForNarrow === 'function') {
+                        collapseSidebarForNarrow({ focusTarget: els.textarea });
+                    }
+                    return;
+                }
+                openDraft(item.slug);
+            });
             li.appendChild(btn);
             els.draftList.appendChild(li);
         });
@@ -885,7 +1098,18 @@
         });
     }
 
-    function enqueueMathTypeset(container, seq) {
+    function nodeContainsMath(node) {
+        if (!node) return false;
+        const txt = node.textContent || '';
+        return txt.includes('$') || txt.includes('\\(') || txt.includes('\\[')
+            || (node.nodeType === 1 && Boolean(node.querySelector?.('.math, .katex, mjx-container')));
+    }
+
+    function enqueueMathTypeset(targets, seq) {
+        const nodes = (Array.isArray(targets) ? targets : [targets]).filter((n) => n && n.isConnected);
+        if (!nodes.length) {
+            return Promise.resolve();
+        }
         state.mathQueue = state.mathQueue.then(async () => {
             if (seq !== state.previewSeq) {
                 return;
@@ -894,16 +1118,129 @@
             if (!mj || seq !== state.previewSeq) {
                 return;
             }
-            if (typeof mj.typesetPromise === 'function') {
-                await mj.typesetPromise([container]).catch(() => {});
+            const liveNodes = nodes.filter((n) => n.isConnected);
+            if (liveNodes.length && typeof mj.typesetPromise === 'function') {
+                await mj.typesetPromise(liveNodes).catch(() => {});
             }
         });
         return state.mathQueue;
     }
 
-    async function renderPreviewNow(forcedSeq = null) {
+    function updateWordAndReadtimeStats(wordCount, readingMinutes) {
+        const count = Number(wordCount) || 0;
+        const mins = Number(readingMinutes) || 0;
+        els.statWords.textContent = `${count} 字`;
+        if (els.statReadtime && els.statReadtimeDot) {
+            if (count > 0 && mins > 0) {
+                els.statReadtime.textContent = `约 ${mins} 分钟`;
+                els.statReadtime.removeAttribute('hidden');
+                els.statReadtimeDot.removeAttribute('hidden');
+            } else {
+                els.statReadtime.textContent = '';
+                els.statReadtime.setAttribute('hidden', '');
+                els.statReadtimeDot.setAttribute('hidden', '');
+            }
+        }
+    }
+
+    function estimateLocalWordStats(markdown) {
+        const text = String(markdown || '')
+            .replace(/```[\s\S]*?```/g, ' ')
+            .replace(/`[^`]*`/g, ' ')
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+            .replace(/\[[^\]]*\]\([^)]*\)/g, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/[#>*_~\-|]+/g, ' ');
+        const cjk = (text.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
+        const latin = (text.replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
+        const wordCount = cjk + latin;
+        const readingMinutes = wordCount > 0 ? Math.max(1, Math.ceil(wordCount / 350)) : 0;
+        return { wordCount, readingMinutes };
+    }
+
+    // 按顶层块做前后缀增量 diff：只替换/高亮/重排改动的 1~2 个块，保持未改动的公式与代码块零闪烁、零重排
+    function patchPreviewContentIncremental(rawHtml) {
+        const html = rawHtml || '<p class="ed-preview-placeholder">暂无正文内容</p>';
+        const tpl = document.createElement('template');
+        tpl.innerHTML = html;
+        const nextNodes = Array.from(tpl.content.childNodes).filter(
+            (n) => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim().length > 0),
+        );
+        const nextKeys = nextNodes.map((n) => (n.nodeType === 1 ? n.outerHTML : `#text:${n.textContent}`));
+        nextNodes.forEach((n, idx) => {
+            n._edRawKey = nextKeys[idx];
+        });
+
+        const existingNodes = Array.from(els.previewContent.childNodes);
+        const existingKeys = existingNodes.map((n) => n._edRawKey || '');
+
+        let prefix = 0;
+        const minLen = Math.min(existingNodes.length, nextNodes.length);
+        while (prefix < minLen && existingKeys[prefix] && existingKeys[prefix] === nextKeys[prefix]) {
+            prefix += 1;
+        }
+        let suffix = 0;
+        while (
+            suffix < (existingNodes.length - prefix)
+            && suffix < (nextNodes.length - prefix)
+            && existingKeys[existingNodes.length - 1 - suffix]
+            && existingKeys[existingNodes.length - 1 - suffix] === nextKeys[nextNodes.length - 1 - suffix]
+        ) {
+            suffix += 1;
+        }
+
+        const oldMidStart = prefix;
+        const oldMidEnd = existingNodes.length - suffix;
+        const newMidStart = prefix;
+        const newMidEnd = nextNodes.length - suffix;
+
+        if (oldMidStart === oldMidEnd && newMidStart === newMidEnd) {
+            return [];
+        }
+
+        const removedElements = [];
+        for (let i = oldMidStart; i < oldMidEnd; i += 1) {
+            if (existingNodes[i].nodeType === 1) {
+                removedElements.push(existingNodes[i]);
+            }
+        }
+        if (removedElements.length && typeof window.MathJax?.typesetClear === 'function') {
+            window.MathJax.typesetClear(removedElements);
+        }
+        for (let i = oldMidStart; i < oldMidEnd; i += 1) {
+            existingNodes[i].remove();
+        }
+
+        const anchor = suffix > 0 ? existingNodes[existingNodes.length - suffix] : null;
+        const inserted = [];
+        const frag = document.createDocumentFragment();
+        for (let i = newMidStart; i < newMidEnd; i += 1) {
+            inserted.push(nextNodes[i]);
+            frag.appendChild(nextNodes[i]);
+        }
+        if (anchor && anchor.parentNode === els.previewContent) {
+            els.previewContent.insertBefore(frag, anchor);
+        } else {
+            els.previewContent.appendChild(frag);
+        }
+        return inserted.filter((n) => n.nodeType === 1);
+    }
+
+    let previewStaleInEditMode = false;
+    let invalidateScrollSyncAnchors = null;
+
+    async function renderPreviewNow(forcedSeq = null, { fullReplace = false } = {}) {
         const seq = forcedSeq !== null ? forcedSeq : ++state.previewSeq;
         const body = els.textarea.value;
+        // 纯写作模式下预览区不可见，跳过昂贵的 HTML/Prism/MathJax 渲染，仅实时更新字数与阅读时长
+        if (els.shell?.dataset.view === 'edit') {
+            previewStaleInEditMode = true;
+            const localStats = estimateLocalWordStats(body);
+            updateWordAndReadtimeStats(localStats.wordCount, localStats.readingMinutes);
+            updatePreviewHeader();
+            return;
+        }
+        previewStaleInEditMode = false;
         try {
             const data = await apiFetch('/api/preview', {
                 method: 'POST',
@@ -913,21 +1250,40 @@
                 return;
             }
 
-            // 先清理旧 DOM 上的 MathJax 状态，再替换新内容
-            if (typeof window.MathJax?.typesetClear === 'function') {
-                window.MathJax.typesetClear([els.previewContent]);
+            let changedBlocks;
+            if (fullReplace) {
+                if (typeof window.MathJax?.typesetClear === 'function') {
+                    window.MathJax.typesetClear([els.previewContent]);
+                }
+                els.previewContent.replaceChildren();
+                changedBlocks = patchPreviewContentIncremental(data.html);
+            } else {
+                changedBlocks = patchPreviewContentIncremental(data.html);
             }
-            els.previewContent.innerHTML = data.html || '<p class="ed-preview-placeholder">暂无正文内容</p>';
+
             syncPreviewImageAccessibility();
-            els.statWords.textContent = `${data.wordCount} 字`;
+            updateWordAndReadtimeStats(data.wordCount, data.readingMinutes);
             updatePreviewHeader();
 
-            enhancePreviewCodeBlocks(els.previewContent);
-            await highlightPreviewCode(els.previewContent);
-            if (seq !== state.previewSeq) {
-                return;
+            if (changedBlocks.length) {
+                for (let i = 0; i < changedBlocks.length; i += 1) {
+                    enhancePreviewCodeBlocks(changedBlocks[i]);
+                }
+                const codeBlocks = changedBlocks.filter((el) => el.matches('pre') || el.querySelector('pre code'));
+                for (let i = 0; i < codeBlocks.length; i += 1) {
+                    await highlightPreviewCode(codeBlocks[i]);
+                    if (seq !== state.previewSeq) {
+                        return;
+                    }
+                }
+                const mathBlocks = changedBlocks.filter(nodeContainsMath);
+                if (mathBlocks.length) {
+                    await enqueueMathTypeset(mathBlocks, seq);
+                }
             }
-            await enqueueMathTypeset(els.previewContent, seq);
+            if (typeof invalidateScrollSyncAnchors === 'function') {
+                invalidateScrollSyncAnchors();
+            }
         } catch (error) {
             if (seq === state.previewSeq) {
                 showToast(`预览渲染失败：${error.message}`, { type: 'error' });
@@ -939,9 +1295,15 @@
         // 输入瞬间立即递增 seq，丢弃防抖期间仍在途的旧预览响应
         const seq = ++state.previewSeq;
         window.clearTimeout(state.previewTimer);
+        if (els.shell?.dataset.view === 'edit') {
+            previewStaleInEditMode = true;
+            const localStats = estimateLocalWordStats(els.textarea.value);
+            updateWordAndReadtimeStats(localStats.wordCount, localStats.readingMinutes);
+            return;
+        }
         state.previewTimer = window.setTimeout(() => {
             renderPreviewNow(seq);
-        }, 220);
+        }, 160);
     }
 
     function collectCurrentDraftPayload() {
@@ -973,6 +1335,8 @@
         }
         const openSeq = ++state.openSeq;
         const revisionBeforeFetch = state.editRevision;
+        // 点击后立刻高亮目标项，杜绝远程/长文加载期间的“点下去没反应”体感
+        syncDraftListActive(slug, { loading: true });
         try {
             const doc = await apiFetch(`/api/draft?slug=${encodeURIComponent(slug)}`);
             if (openSeq !== state.openSeq) {
@@ -981,6 +1345,7 @@
             // 请求返回前若用户继续编辑了当前文档（editRevision 递增），绝不静默覆盖新输入；
             // 已确认“放弃并切换”且期间无新编辑时（editRevision 未变）则正常切换。
             if (!force && state.editRevision !== revisionBeforeFetch) {
+                syncDraftListActive(state.activeSlug);
                 showToast('当前文档有新改动，已保留编辑内容', { type: 'info' });
                 return;
             }
@@ -1008,23 +1373,24 @@
             const isPublished = Boolean(doc.published && !state.pendingUnpublishedSlugs.has(doc.slug));
             doc.published = isPublished;
             els.publishBtn.textContent = isPublished ? '更新文章' : '发布文章';
-            if (isPublished && doc.postLink) {
-                els.openPublishedLink.href = doc.postLink;
-                els.openPublishedLink.removeAttribute('hidden');
-            } else {
-                els.openPublishedLink.setAttribute('hidden', '');
-            }
+            syncPublishedLinks(isPublished && doc.postLink ? doc.postLink : null);
 
             setDirty(false);
-            renderDraftList();
+            syncDraftListActive(doc.slug);
             updateCursorStat();
-            await renderPreviewNow();
+            if (typeof collapseSidebarForNarrow === 'function') {
+                collapseSidebarForNarrow({ focusTarget: els.textarea });
+            }
 
             const url = new URL(window.location.href);
             url.searchParams.set('slug', doc.slug);
             window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+
+            // 预览渲染异步进行，不阻塞切文后的即时编辑与移动端抽屉收起
+            void renderPreviewNow(null, { fullReplace: true });
         } catch (error) {
             if (openSeq === state.openSeq) {
+                syncDraftListActive(state.activeSlug);
                 showToast(error.message, { type: 'error' });
             }
         }
@@ -1065,9 +1431,6 @@
                 syncActionButtons();
             }
             await loadDraftList();
-            if (!silent) {
-                showToast(`已保存 drafts/${targetSlug}.md`, { type: 'success', duration: 2000 });
-            }
             return true;
         } catch (error) {
             state.saving = false;
@@ -1140,8 +1503,7 @@
                 setDirty(state.editRevision !== snapshot.revision);
                 els.publishBtn.textContent = '更新文章';
                 if (result.link) {
-                    els.openPublishedLink.href = result.link;
-                    els.openPublishedLink.removeAttribute('hidden');
+                    syncPublishedLinks(result.link);
                 }
             } else {
                 els.publishBtn.textContent = originalText;
@@ -1168,6 +1530,9 @@
     }
 
     function resetEmptyWorkspace() {
+        window.clearTimeout(state.previewTimer);
+        state.previewSeq += 1;
+        previewStaleInEditMode = false;
         state.activeSlug = null;
         state.activeDraft = null;
         state.lastMtimeMs = null;
@@ -1182,7 +1547,7 @@
         els.textarea.value = '';
         syncSyntaxBackdrop();
         els.filePill.setAttribute('hidden', '');
-        els.openPublishedLink.setAttribute('hidden', '');
+        syncPublishedLinks(null);
         els.publishBtn.textContent = '发布文章';
         els.previewTitle.textContent = '未选择文章';
         els.previewMeta.innerHTML = '';
@@ -1190,6 +1555,9 @@
         els.previewDay.textContent = '--';
         els.previewMonth.textContent = '---';
         if (els.previewYear) els.previewYear.textContent = '----';
+        updateWordAndReadtimeStats(0, 0);
+        els.statCursor.textContent = '行 1, 列 1';
+        syncFormatToolbarState();
         setDirty(false);
         const url = new URL(window.location.href);
         url.searchParams.delete('slug');
@@ -1240,7 +1608,7 @@
                 }
                 els.metaIsDraft.checked = true;
                 els.publishBtn.textContent = '发布文章';
-                els.openPublishedLink.setAttribute('hidden', '');
+                syncPublishedLinks(null);
                 setDirty(state.editRevision !== snapshot.revision);
             } else {
                 syncActionButtons();
@@ -1435,37 +1803,435 @@
         }
     }
 
+    function getAffectedLineRange(val, start, end) {
+        const lineStart = start === 0 ? 0 : val.lastIndexOf('\n', start - 1) + 1;
+        const effectiveEnd = (end > start && val[end - 1] === '\n') ? end - 1 : end;
+        const nextNl = val.indexOf('\n', effectiveEnd);
+        const lineEnd = nextNl === -1 ? val.length : nextNl;
+        return { lineStart, lineEnd };
+    }
+
+    function scanInlineSpansOnLine(line, focusCol = 0) {
+        if (!line) {
+            return [];
+        }
+        // 超长单行（如粘贴的压缩文本）仅扫描光标附近窗口，确保 O(1) 实时响应
+        let offsetShift = 0;
+        let text = line;
+        if (line.length > 16000) {
+            const winStart = Math.max(0, focusCol - 4000);
+            const winEnd = Math.min(line.length, focusCol + 4000);
+            offsetShift = winStart;
+            text = line.slice(winStart, winEnd);
+        }
+
+        const len = text.length;
+        const spans = [];
+        const opaque = [];
+
+        // 第一遍：识别行内代码（反引号）与行内公式（单 $），标记为不透明区间避免误拆其内部星号
+        let i = 0;
+        while (i < len) {
+            const ch = text[i];
+            if (ch === '\\') {
+                i += 2;
+                continue;
+            }
+            if (ch === '`') {
+                let run = 1;
+                while (i + run < len && text[i + run] === '`') {
+                    run += 1;
+                }
+                let j = i + run;
+                let closeStart = -1;
+                while (j < len) {
+                    if (text[j] === '`') {
+                        let cRun = 1;
+                        while (j + cRun < len && text[j + cRun] === '`') {
+                            cRun += 1;
+                        }
+                        if (cRun === run) {
+                            closeStart = j;
+                            break;
+                        }
+                        j += cRun;
+                        continue;
+                    }
+                    j += 1;
+                }
+                if (closeStart !== -1) {
+                    const closeEnd = closeStart + run;
+                    opaque.push([i, closeEnd]);
+                    if (run === 1) {
+                        spans.push({
+                            delim: '`',
+                            openStart: i + offsetShift,
+                            openEnd: i + 1 + offsetShift,
+                            closeStart: closeStart + offsetShift,
+                            closeEnd: closeEnd + offsetShift,
+                        });
+                    }
+                    i = closeEnd;
+                    continue;
+                }
+                i += run;
+                continue;
+            }
+            if (ch === '$') {
+                if (text[i + 1] === '$') {
+                    i += 2;
+                    continue;
+                }
+                if (i + 1 < len && !/\s/.test(text[i + 1])) {
+                    let j = i + 1;
+                    let closeStart = -1;
+                    while (j < len) {
+                        if (text[j] === '\\') {
+                            j += 2;
+                            continue;
+                        }
+                        if (text[j] === '`') {
+                            break;
+                        }
+                        if (text[j] === '$') {
+                            if (text[j + 1] === '$') {
+                                j += 2;
+                                continue;
+                            }
+                            if (j > i + 1 && !/\s/.test(text[j - 1])) {
+                                closeStart = j;
+                                break;
+                            }
+                        }
+                        j += 1;
+                    }
+                    if (closeStart !== -1) {
+                        const closeEnd = closeStart + 1;
+                        opaque.push([i, closeEnd]);
+                        spans.push({
+                            delim: '$',
+                            openStart: i + offsetShift,
+                            openEnd: i + 1 + offsetShift,
+                            closeStart: closeStart + offsetShift,
+                            closeEnd: closeEnd + offsetShift,
+                        });
+                        i = closeEnd;
+                        continue;
+                    }
+                }
+            }
+            i += 1;
+        }
+
+        // 第二遍：按 CommonMark 侧翼规则配对星号（忽略空格夹击的运算符如 `a * b * c` 与不透明区间）
+        const isOpaqueAt = (idx) => {
+            for (let k = 0; k < opaque.length; k += 1) {
+                if (idx >= opaque[k][0] && idx < opaque[k][1]) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        const openerStack = [];
+        i = 0;
+        while (i < len) {
+            if (isOpaqueAt(i)) {
+                i += 1;
+                continue;
+            }
+            if (text[i] === '\\') {
+                i += 2;
+                continue;
+            }
+            if (text[i] !== '*') {
+                i += 1;
+                continue;
+            }
+            let runEnd = i + 1;
+            while (runEnd < len && text[runEnd] === '*' && !isOpaqueAt(runEnd)) {
+                runEnd += 1;
+            }
+            const prevChar = i > 0 ? text[i - 1] : '';
+            const nextChar = runEnd < len ? text[runEnd] : '';
+            const canOpen = Boolean(nextChar && !/\s/.test(nextChar));
+            const canClose = Boolean(prevChar && !/\s/.test(prevChar));
+            const token = { start: i, end: runEnd, canOpen, canClose };
+
+            if (token.canClose) {
+                while (token.start < token.end && openerStack.length > 0) {
+                    let matchIdx = -1;
+                    for (let s = openerStack.length - 1; s >= 0; s -= 1) {
+                        if (openerStack[s].start < openerStack[s].end) {
+                            matchIdx = s;
+                            break;
+                        }
+                    }
+                    if (matchIdx === -1) {
+                        break;
+                    }
+                    const op = openerStack[matchIdx];
+                    const opRem = op.end - op.start;
+                    const clRem = token.end - token.start;
+                    const use = (opRem >= 2 && clRem >= 2) ? 2 : 1;
+                    spans.push({
+                        delim: use === 2 ? '**' : '*',
+                        openStart: op.end - use + offsetShift,
+                        openEnd: op.end + offsetShift,
+                        closeStart: token.start + offsetShift,
+                        closeEnd: token.start + use + offsetShift,
+                    });
+                    op.end -= use;
+                    token.start += use;
+                    // 清理夹在已闭合配对之间的未闭合 opener
+                    openerStack.splice(matchIdx + 1);
+                    if (op.start >= op.end) {
+                        openerStack.pop();
+                    }
+                }
+            }
+            if (token.canOpen && token.start < token.end) {
+                openerStack.push(token);
+            }
+            i = runEnd;
+        }
+
+        return spans;
+    }
+
+    function findMatchingInlineSpan(line, selStartCol, selEndCol, delim, spans = null) {
+        const list = spans || scanInlineSpansOnLine(line, selStartCol);
+        const collapsed = selStartCol === selEndCol;
+        const isStarDelim = delim === '*' || delim === '**';
+        let best = null;
+
+        for (let i = 0; i < list.length; i += 1) {
+            const sp = list[i];
+            if (sp.delim !== delim) {
+                continue;
+            }
+            if (collapsed) {
+                // 光标落在合法包裹区间内（含紧邻分隔符）
+                if (selStartCol >= sp.openStart && selStartCol <= sp.closeEnd) {
+                    if (!best || (sp.closeEnd - sp.openStart) < (best.closeEnd - best.openStart)) {
+                        best = sp;
+                    }
+                }
+                continue;
+            }
+            // 非空选区：仅当两端属于同一个包裹区间时才剥离（避免跨段误删）
+            const exactOuter = selStartCol === sp.openStart && selEndCol === sp.closeEnd;
+            const exactInner = selStartCol === sp.openEnd && selEndCol === sp.closeStart;
+            let nestedStarInner = false;
+            if (!exactOuter && !exactInner && isStarDelim && selStartCol > sp.openEnd && selEndCol < sp.closeStart) {
+                const leftGap = line.slice(sp.openEnd, selStartCol);
+                const rightGap = line.slice(selEndCol, sp.closeStart);
+                nestedStarInner = leftGap.length > 0 && leftGap === rightGap && /^\*+$/.test(leftGap);
+            }
+            if (exactOuter || exactInner || nestedStarInner) {
+                if (!best || (sp.closeEnd - sp.openStart) < (best.closeEnd - best.openStart)) {
+                    best = sp;
+                }
+            }
+        }
+        return best;
+    }
+
+    function toggleInlineDelimiter(delim, placeholder) {
+        const ta = els.textarea;
+        const val = ta.value;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const dLen = delim.length;
+
+        const { lineStart, lineEnd } = getAffectedLineRange(val, start, end);
+        const sameLine = end <= lineEnd;
+        if (sameLine) {
+            const line = val.slice(lineStart, lineEnd);
+            const selStartCol = start - lineStart;
+            const selEndCol = end - lineStart;
+            const span = findMatchingInlineSpan(line, selStartCol, selEndCol, delim);
+            if (span) {
+                const absOpenStart = lineStart + span.openStart;
+                const absOpenEnd = lineStart + span.openEnd;
+                const absCloseStart = lineStart + span.closeStart;
+                const absCloseEnd = lineStart + span.closeEnd;
+                const unwrapped = val.slice(absOpenEnd, absCloseStart);
+                if (start === end) {
+                    const nextCaret = Math.max(absOpenStart, Math.min(absOpenStart + unwrapped.length, start - dLen));
+                    replaceTextareaRange(ta, unwrapped, absOpenStart, absCloseEnd, nextCaret, nextCaret);
+                } else {
+                    const nextSelStart = Math.max(absOpenStart, Math.min(absOpenStart + unwrapped.length, start - dLen));
+                    const nextSelEnd = Math.max(nextSelStart, Math.min(absOpenStart + unwrapped.length, end - dLen));
+                    replaceTextareaRange(ta, unwrapped, absOpenStart, absCloseEnd, nextSelStart, nextSelEnd);
+                }
+                return;
+            }
+        }
+
+        if (start === end) {
+            insertTextAtCursor(delim, delim, placeholder);
+            return;
+        }
+        // 包裹当前选区并保留内部文字选中态，便于连续点击“再按收回”
+        const selected = val.slice(start, end);
+        const wrapped = `${delim}${selected}${delim}`;
+        replaceTextareaRange(ta, wrapped, start, end, start + dLen, start + dLen + selected.length);
+    }
+
+    function toggleHeadingPrefix(levelPrefix, placeholder) {
+        const ta = els.textarea;
+        const val = ta.value;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const { lineStart, lineEnd } = getAffectedLineRange(val, start, end);
+        const block = val.slice(lineStart, lineEnd);
+        const targetHashes = levelPrefix.trim();
+
+        if (!block.includes('\n')) {
+            const existingMatch = block.match(/^(#{1,6})[ \t]+/);
+            if (existingMatch) {
+                const existingPrefix = existingMatch[0];
+                if (existingMatch[1] === targetHashes) {
+                    const stripped = block.slice(existingPrefix.length);
+                    const newStart = Math.max(lineStart, start - existingPrefix.length);
+                    const newEnd = Math.max(newStart, end - existingPrefix.length);
+                    replaceTextareaRange(ta, stripped, lineStart, lineEnd, newStart, newEnd);
+                    return;
+                }
+                const replaced = `${levelPrefix}${block.slice(existingPrefix.length)}`;
+                const delta = levelPrefix.length - existingPrefix.length;
+                replaceTextareaRange(ta, replaced, lineStart, lineEnd, Math.max(lineStart, start + delta), Math.max(lineStart, end + delta));
+                return;
+            }
+            if (!block.trim()) {
+                const replacement = `${levelPrefix}${placeholder}`;
+                replaceTextareaRange(ta, replacement, lineStart, lineEnd, lineStart + levelPrefix.length, lineStart + replacement.length);
+                return;
+            }
+            const replacement = `${levelPrefix}${block}`;
+            replaceTextareaRange(ta, replacement, lineStart, lineEnd, start + levelPrefix.length, end + levelPrefix.length);
+            return;
+        }
+
+        const lines = block.split('\n');
+        const nonEmpty = lines.filter((line) => line.trim().length > 0);
+        const allSameHeading = nonEmpty.length > 0 && nonEmpty.every((line) => {
+            const m = line.match(/^(#{1,6})[ \t]+/);
+            return m && m[1] === targetHashes;
+        });
+        const updated = lines.map((line) => {
+            if (!line.trim()) {
+                return line;
+            }
+            const m = line.match(/^(#{1,6})[ \t]+/);
+            if (allSameHeading) {
+                return m ? line.slice(m[0].length) : line;
+            }
+            return m ? `${levelPrefix}${line.slice(m[0].length)}` : `${levelPrefix}${line}`;
+        }).join('\n');
+        replaceTextareaRange(ta, updated, lineStart, lineEnd, lineStart, lineStart + updated.length);
+    }
+
+    function toggleBlockquoteLines() {
+        const ta = els.textarea;
+        const val = ta.value;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const { lineStart, lineEnd } = getAffectedLineRange(val, start, end);
+        const block = val.slice(lineStart, lineEnd);
+        if (!block.trim()) {
+            const placeholder = '引用内容';
+            const replacement = `> ${placeholder}`;
+            replaceTextareaRange(ta, replacement, lineStart, lineEnd, lineStart + 2, lineStart + replacement.length);
+            return;
+        }
+        const lines = block.split('\n');
+        const allQuoted = lines.every((line) => /^[ \t]*>[ \t]?/.test(line));
+        const updated = allQuoted
+            ? lines.map((line) => line.replace(/^([ \t]*)>[ \t]?/, '$1')).join('\n')
+            : lines.map((line) => `> ${line}`).join('\n');
+        replaceTextareaRange(ta, updated, lineStart, lineEnd, lineStart, lineStart + updated.length);
+    }
+
+    let lastFmtPressedKey = '';
+
+    function syncFormatToolbarState() {
+        const hasDoc = Boolean(state.activeSlug);
+        const ta = els.textarea;
+        if (!hasDoc || !ta) {
+            if (lastFmtPressedKey !== 'empty') {
+                lastFmtPressedKey = 'empty';
+                for (let i = 0; i < cachedFormatBtns.length; i += 1) {
+                    cachedFormatBtns[i].setAttribute('aria-pressed', 'false');
+                }
+            }
+            return;
+        }
+        const val = ta.value;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const { lineStart, lineEnd } = getAffectedLineRange(val, start, end);
+        const sameLine = end <= lineEnd;
+        const line = val.slice(lineStart, lineEnd);
+        const selStartCol = start - lineStart;
+        const selEndCol = sameLine ? end - lineStart : selStartCol;
+        const spans = sameLine ? scanInlineSpansOnLine(line, selStartCol) : [];
+
+        const states = {
+            h2: /^##[ \t]+/.test(line),
+            h3: /^###[ \t]+/.test(line),
+            quote: /^[ \t]*>[ \t]?/.test(line),
+            bold: sameLine && Boolean(findMatchingInlineSpan(line, selStartCol, selEndCol, '**', spans)),
+            italic: sameLine && Boolean(findMatchingInlineSpan(line, selStartCol, selEndCol, '*', spans)),
+            'inline-code': sameLine && Boolean(findMatchingInlineSpan(line, selStartCol, selEndCol, '`', spans)),
+            'inline-math': sameLine && Boolean(findMatchingInlineSpan(line, selStartCol, selEndCol, '$', spans)),
+        };
+        const stateKey = `${states.h2 ? 1 : 0}${states.h3 ? 1 : 0}${states.quote ? 1 : 0}${states.bold ? 1 : 0}${states.italic ? 1 : 0}${states['inline-code'] ? 1 : 0}${states['inline-math'] ? 1 : 0}`;
+        if (stateKey === lastFmtPressedKey) {
+            return;
+        }
+        lastFmtPressedKey = stateKey;
+        for (let i = 0; i < cachedFormatBtns.length; i += 1) {
+            const btn = cachedFormatBtns[i];
+            const key = btn.dataset.fmt;
+            if (Object.prototype.hasOwnProperty.call(states, key)) {
+                btn.setAttribute('aria-pressed', String(Boolean(states[key])));
+            }
+        }
+    }
+
     function applyFormatAction(action) {
         if (!state.activeSlug) {
             return;
         }
         switch (action) {
             case 'h2':
-                insertTextAtCursor('\n## ', '\n', '二级标题');
+                toggleHeadingPrefix('## ', '二级标题');
                 break;
             case 'h3':
-                insertTextAtCursor('\n### ', '\n', '三级标题');
+                toggleHeadingPrefix('### ', '三级标题');
                 break;
             case 'bold':
-                insertTextAtCursor('**', '**', '加粗内容');
+                toggleInlineDelimiter('**', '加粗内容');
                 break;
             case 'italic':
-                insertTextAtCursor('*', '*', '斜体内容');
+                toggleInlineDelimiter('*', '斜体内容');
                 break;
             case 'inline-code':
-                insertTextAtCursor('`', '`', 'code');
+                toggleInlineDelimiter('`', 'code');
                 break;
             case 'code-block':
                 insertTextAtCursor('\n```python\n', '\n```\n', '# code here');
                 break;
             case 'inline-math':
-                insertTextAtCursor('$', '$', 'x');
+                toggleInlineDelimiter('$', 'x');
                 break;
             case 'block-math':
                 insertTextAtCursor('\n$$\n', '\n$$\n', 'y = f(x) \\tag{1}');
                 break;
             case 'quote':
-                insertTextAtCursor('\n> ', '\n', '引用内容');
+                toggleBlockquoteLines();
                 break;
             case 'more':
                 insertTextAtCursor('\n<!-- more -->\n', '', '');
@@ -2407,7 +3173,7 @@
         }
         const isPreviewOnly = els.shell?.dataset.view === 'preview';
         if (!state.activeSlug || isPreviewOnly) {
-            els.tableContextBar.setAttribute('hidden', '');
+            setOverlayOpen(els.tableContextBar, false);
             return;
         }
         // O(1) 快路径：当前光标所在行不含 | 时直接跳过全文表格扫描
@@ -2417,17 +3183,17 @@
         const nextNl = val.indexOf('\n', pos);
         const lineEnd = nextNl === -1 ? val.length : nextNl;
         if (!val.slice(lineStart, lineEnd).includes('|')) {
-            els.tableContextBar.setAttribute('hidden', '');
+            setOverlayOpen(els.tableContextBar, false);
             return;
         }
         const table = parseMarkdownTableAtCursor(val, pos);
 
         if (!table) {
-            els.tableContextBar.setAttribute('hidden', '');
+            setOverlayOpen(els.tableContextBar, false);
             return;
         }
 
-        els.tableContextBar.removeAttribute('hidden');
+        setOverlayOpen(els.tableContextBar, true);
         const canAddAbove = table.cursorRow > 0;
         const canDelRow = table.cursorRow > 0 && table.rows.length > 2;
         const canDelCol = table.colCount > 1;
@@ -3495,16 +4261,63 @@
         return blocks;
     }
 
+    let cachedImageBlocksSource = null;
+    let cachedImageBlocksList = [];
+
+    function getCachedImageBlocks(source) {
+        const src = String(source ?? '');
+        if (src === cachedImageBlocksSource) {
+            return cachedImageBlocksList;
+        }
+        cachedImageBlocksSource = src;
+        if (!src.includes('<img') && !src.includes('<IMG') && !src.includes('![')) {
+            cachedImageBlocksList = [];
+            return cachedImageBlocksList;
+        }
+        cachedImageBlocksList = findAllImageBlocksInMarkdown(src);
+        return cachedImageBlocksList;
+    }
+
     function findImageBlockAtCursor(source, cursorPos) {
         const src = String(source ?? '');
-        if (!src.includes('<img') && !src.includes('<IMG') && !src.includes('![')) {
+        if (!src) {
             return null;
         }
         const pos = Math.max(0, Math.min(cursorPos, src.length));
-        const blocks = findAllImageBlocksInMarkdown(src);
-        for (let i = 0; i < blocks.length; i += 1) {
-            if (pos >= blocks[i].startOffset && pos <= blocks[i].endOffset) {
-                return { ...blocks[i], blockIndex: i };
+        // O(1) 局部快路径：光标邻域不含任何图片/figure 标记时直接跳过全文解析（打字零开销）
+        const hasFigure = src.includes('<figure') || src.includes('<FIGURE');
+        const radius = hasFigure ? 1500 : 320;
+        const winStart = Math.max(0, pos - radius);
+        const winEnd = Math.min(src.length, pos + radius);
+        const localSlice = src.slice(winStart, winEnd);
+        const nearImage = localSlice.includes('![')
+            || localSlice.includes('<img')
+            || localSlice.includes('<IMG')
+            || (hasFigure && (
+                localSlice.includes('<figure')
+                || localSlice.includes('<FIGURE')
+                || localSlice.includes('</figure')
+                || localSlice.includes('</FIGURE')
+            ));
+        if (!nearImage) {
+            return null;
+        }
+        const blocks = getCachedImageBlocks(src);
+        if (!blocks.length) {
+            return null;
+        }
+        // 二分查找当前光标是否落入任意图片块：O(log N)
+        let lo = 0;
+        let hi = blocks.length - 1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const blk = blocks[mid];
+            if (pos < blk.startOffset) {
+                hi = mid - 1;
+            } else if (pos > blk.endOffset) {
+                lo = mid + 1;
+            } else {
+                return { ...blk, blockIndex: mid };
             }
         }
         return null;
@@ -3641,16 +4454,16 @@
         }
         const isPreviewOnly = els.shell?.dataset.view === 'preview';
         if (!state.activeSlug || isPreviewOnly) {
-            els.imageContextBar.setAttribute('hidden', '');
+            setOverlayOpen(els.imageContextBar, false);
             return false;
         }
         const block = findImageBlockAtCursor(els.textarea.value, els.textarea.selectionStart);
         if (!block) {
-            els.imageContextBar.setAttribute('hidden', '');
+            setOverlayOpen(els.imageContextBar, false);
             return false;
         }
-        els.tableContextBar?.setAttribute('hidden', '');
-        els.imageContextBar.removeAttribute('hidden');
+        setOverlayOpen(els.tableContextBar, false);
+        setOverlayOpen(els.imageContextBar, true);
 
         if (els.imageBarReadout) {
             els.imageBarReadout.textContent = block.width
@@ -4046,6 +4859,7 @@
         }
         const col = pos - lastNl;
         els.statCursor.textContent = `行 ${line}, 列 ${col}`;
+        syncFormatToolbarState();
         if (!syncImageContextBar()) {
             syncTableContextBar();
         }
@@ -4196,6 +5010,7 @@
             dragging = false;
             els.resizer.classList.remove('is-dragging');
             writeEditorPref('splitRatio', currentRatio.toFixed(4));
+            els.paneEdit.dispatchEvent(new CustomEvent('ed-snap-end'));
         };
         els.resizer.addEventListener('pointerup', endDrag);
         els.resizer.addEventListener('pointercancel', endDrag);
@@ -4214,10 +5029,22 @@
         });
     }
 
+    let scrollSyncSuppressCount = 0;
+
     function initScrollSync() {
         const edit = els.editorScroll || els.textarea;
         const preview = els.panePreview;
         const expectedScroll = new WeakMap();
+        let cachedAnchors = null;
+        let cachedEditEnd = -1;
+        let cachedPreviewEnd = -1;
+        let pendingScrollRaf = 0;
+        let pendingScrollFrom = null;
+        let pendingAlignRaf = 0;
+
+        invalidateScrollSyncAnchors = () => {
+            cachedAnchors = null;
+        };
 
         function collectBackdropHeadings() {
             const nodes = els.markdownBackdrop?.querySelectorAll('[data-heading-tag]');
@@ -4234,12 +5061,10 @@
             return headings;
         }
 
-        function sync(from) {
-            if (!els.syncScrollCheckbox.checked || els.shell.dataset.view !== 'split') return;
-            const editEnd = edit.scrollHeight - edit.clientHeight;
-            const previewEnd = preview.scrollHeight - preview.clientHeight;
-            if (editEnd <= 0 || previewEnd <= 0) return;
-
+        function getAnchorPoints(editEnd, previewEnd) {
+            if (cachedAnchors && cachedEditEnd === editEnd && cachedPreviewEnd === previewEnd) {
+                return cachedAnchors;
+            }
             const sourceHeadings = collectBackdropHeadings();
             const rendered = els.previewContent.querySelectorAll(':scope > :is(h1,h2,h3,h4,h5,h6)');
             const points = [{ edit: 0, preview: 0 }];
@@ -4253,7 +5078,19 @@
                 });
             }
             points.push({ edit: editEnd, preview: previewEnd });
+            cachedAnchors = points;
+            cachedEditEnd = editEnd;
+            cachedPreviewEnd = previewEnd;
+            return points;
+        }
 
+        function sync(from) {
+            if (!els.syncScrollCheckbox.checked || els.shell.dataset.view !== 'split') return;
+            const editEnd = edit.scrollHeight - edit.clientHeight;
+            const previewEnd = preview.scrollHeight - preview.clientHeight;
+            if (editEnd <= 0 || previewEnd <= 0) return;
+
+            const points = getAnchorPoints(editEnd, previewEnd);
             const to = from === edit ? preview : edit;
             const source = from === edit ? 'edit' : 'preview';
             const target = from === edit ? 'preview' : 'edit';
@@ -4277,14 +5114,36 @@
                         return;
                     }
                 }
-                sync(pane);
+                pendingScrollFrom = pane;
+                if (!pendingScrollRaf) {
+                    pendingScrollRaf = window.requestAnimationFrame(() => {
+                        pendingScrollRaf = 0;
+                        const srcPane = pendingScrollFrom;
+                        pendingScrollFrom = null;
+                        if (srcPane) {
+                            sync(srcPane);
+                        }
+                    });
+                }
             }, { passive: true });
         }
         const alignFromEditor = () => {
-            if (els.paneEdit.classList.contains('is-snapping')) {
+            if (
+                scrollSyncSuppressCount > 0
+                || els.paneEdit.classList.contains('is-snapping')
+                || els.resizer?.classList.contains('is-dragging')
+            ) {
                 return;
             }
-            sync(edit);
+            cachedAnchors = null;
+            if (!pendingAlignRaf) {
+                pendingAlignRaf = window.requestAnimationFrame(() => {
+                    pendingAlignRaf = 0;
+                    if (scrollSyncSuppressCount === 0) {
+                        sync(edit);
+                    }
+                });
+            }
         };
         els.paneEdit.addEventListener('ed-snap-end', alignFromEditor);
         els.syncScrollCheckbox.addEventListener('change', alignFromEditor);
@@ -4309,22 +5168,85 @@
 
         const syncToggleLabel = els.syncScrollCheckbox?.closest('.ed-sync-toggle');
         const sidebarEl = document.getElementById('drafts-sidebar');
-        const applySidebarCollapsed = (collapsed, { persist = false } = {}) => {
+        const mqNarrowSidebar = typeof window.matchMedia === 'function'
+            ? window.matchMedia('(max-width: 900px)')
+            : null;
+        const mqNarrowSplit = typeof window.matchMedia === 'function'
+            ? window.matchMedia('(max-width: 768px)')
+            : null;
+        const isNarrowSidebarViewport = () => (mqNarrowSidebar ? mqNarrowSidebar.matches : window.innerWidth <= 900);
+        const isNarrowSplitViewport = () => (mqNarrowSplit ? mqNarrowSplit.matches : window.innerWidth <= 768);
+        let desktopSidebarCollapsed = readEditorPref('sidebarCollapsed', '0') === '1';
+        let closeTopbarMenusRef = () => {};
+
+        const withScrollSyncSuppressed = (durationMs, timerHolder) => {
+            if (prefersReducedMotion()) {
+                els.paneEdit.dispatchEvent(new CustomEvent('ed-snap-end'));
+                return;
+            }
+            if (timerHolder.id !== null) {
+                window.clearTimeout(timerHolder.id);
+                timerHolder.id = null;
+            } else {
+                scrollSyncSuppressCount += 1;
+            }
+            timerHolder.id = window.setTimeout(() => {
+                timerHolder.id = null;
+                scrollSyncSuppressCount = Math.max(0, scrollSyncSuppressCount - 1);
+                els.paneEdit.dispatchEvent(new CustomEvent('ed-snap-end'));
+            }, durationMs);
+        };
+        const sidebarSuppressHolder = { id: null };
+        const metaSuppressHolder = { id: null };
+
+        const applySidebarCollapsed = (collapsed, { persist = false, focusTarget = null, animate = true } = {}) => {
             const isCollapsed = Boolean(collapsed);
+            const narrow = isNarrowSidebarViewport();
+            const prevCollapsed = els.shell.classList.contains('is-sidebar-collapsed');
+            if (!narrow && animate && prevCollapsed !== isCollapsed) {
+                withScrollSyncSuppressed(190, sidebarSuppressHolder);
+            }
             els.shell.classList.toggle('is-sidebar-collapsed', isCollapsed);
             els.toggleSidebarBtn.setAttribute('aria-expanded', String(!isCollapsed));
+            if (els.sidebarBackdrop) {
+                setOverlayOpen(els.sidebarBackdrop, !isCollapsed && narrow, { duration: 150 });
+            }
+            if (!isCollapsed && narrow) {
+                closeTopbarMenusRef();
+            }
+            if (els.workspace) {
+                // 窄屏抽屉展开时锁住底层写作区，防止打字或 Tab 落进变暗的正文区
+                els.workspace.inert = Boolean(!isCollapsed && narrow);
+            }
             if (sidebarEl) {
                 sidebarEl.inert = isCollapsed;
                 sidebarEl.setAttribute('aria-hidden', String(isCollapsed));
-                if (isCollapsed && sidebarEl.contains(document.activeElement)) {
-                    els.toggleSidebarBtn.focus();
+                if (!isCollapsed && narrow) {
+                    const firstFocus = els.filterInput || els.newDraftBtn;
+                    firstFocus?.focus({ preventScroll: true });
+                } else if (isCollapsed && sidebarEl.contains(document.activeElement)) {
+                    const target = focusTarget || els.toggleSidebarBtn;
+                    target?.focus({ preventScroll: true });
                 }
             }
-            if (persist) {
+            if (persist && !narrow) {
+                desktopSidebarCollapsed = isCollapsed;
                 writeEditorPref('sidebarCollapsed', isCollapsed ? '1' : '0');
             }
         };
-        applySidebarCollapsed(readEditorPref('sidebarCollapsed', '0') === '1');
+        collapseSidebarForNarrow = (opts = {}) => {
+            if (isNarrowSidebarViewport() && !els.shell.classList.contains('is-sidebar-collapsed')) {
+                applySidebarCollapsed(true, opts);
+            }
+        };
+        applySidebarCollapsed(isNarrowSidebarViewport() ? true : desktopSidebarCollapsed, { animate: false });
+        els.sidebarBackdrop?.addEventListener('click', () => applySidebarCollapsed(true));
+
+        els.filterClearBtn?.addEventListener('click', () => {
+            els.filterInput.value = '';
+            renderDraftList();
+            els.filterInput.focus();
+        });
 
         // Segmented Control GPU 滑块（复刻 macOS 丝滑切换，与顶栏指示器共用同一条弹簧曲线）
         const segThumb = document.createElement('span');
@@ -4351,23 +5273,62 @@
             els.viewSwitch.classList.add('has-thumb');
         };
 
+        let preferredViewMode = readEditorPref('viewMode', 'split');
+        let lastAppliedSafeMode = null;
+
+        const pulseRevealedPane = (paneEl) => {
+            if (!paneEl || prefersReducedMotion()) {
+                return;
+            }
+            paneEl.classList.add('is-entering');
+            paneEl.addEventListener('animationend', () => {
+                paneEl.classList.remove('is-entering');
+            }, { once: true });
+        };
+
         const applyViewMode = (mode, { persist = false, animate = true } = {}) => {
-            const safeMode = ['edit', 'split', 'preview'].includes(mode) ? mode : 'split';
-            els.shell.setAttribute('data-view', safeMode);
+            const requested = ['edit', 'split', 'preview'].includes(mode) ? mode : 'split';
+            if (persist) {
+                preferredViewMode = requested;
+                writeEditorPref('viewMode', requested);
+            }
+            const safeMode = (requested === 'split' && isNarrowSplitViewport()) ? 'edit' : requested;
+            const prevMode = lastAppliedSafeMode;
+            if (prevMode === safeMode) {
+                return;
+            }
+            lastAppliedSafeMode = safeMode;
             els.viewSwitch.querySelectorAll('[data-view-mode]').forEach((item) => {
                 const active = item.dataset.viewMode === safeMode;
                 item.classList.toggle('is-active', active);
                 item.setAttribute('aria-selected', String(active));
             });
+            // 在切换 data-view 前先更新滑块位置，避免紧跟整页重排后触发同步 layout 读回
             updateSegThumb({ animate });
+            els.shell.setAttribute('data-view', safeMode);
+            // 仅对“从隐藏变为可见”的面板播轻入场，保留已在场面板稳如磐石（不闪不重排）
+            if (animate && prevMode) {
+                const editWasHidden = prevMode === 'preview';
+                const previewWasHidden = prevMode === 'edit';
+                if (editWasHidden && (safeMode === 'edit' || safeMode === 'split')) {
+                    pulseRevealedPane(els.paneEdit);
+                }
+                if (previewWasHidden && (safeMode === 'preview' || safeMode === 'split')) {
+                    pulseRevealedPane(els.panePreview);
+                }
+            }
             if (safeMode === 'preview') {
-                els.textColorMenu?.setAttribute('hidden', '');
+                setOverlayOpen(els.textColorMenu, false);
                 els.textColorBtn?.setAttribute('aria-expanded', 'false');
             }
             if (!syncImageContextBar()) {
                 syncTableContextBar();
             }
             syncPreviewImageAccessibility();
+            // 从纯写作模式切回分屏/预览时，如正文期间有改动则立即补渲最新预览
+            if (safeMode !== 'edit' && previewStaleInEditMode && state.activeSlug) {
+                void renderPreviewNow();
+            }
             // 单栏模式下不存在双栏同步，自动隐藏同步滚动开关
             if (syncToggleLabel) {
                 if (safeMode === 'split') {
@@ -4376,14 +5337,26 @@
                     syncToggleLabel.setAttribute('hidden', '');
                 }
             }
-            if (persist) {
-                writeEditorPref('viewMode', safeMode);
-            }
         };
-        applyViewMode(readEditorPref('viewMode', 'split'), { animate: false });
+        applyViewMode(preferredViewMode, { animate: false });
         window.requestAnimationFrame(() => updateSegThumb({ animate: false }));
         if (typeof ResizeObserver === 'function') {
             new ResizeObserver(() => updateSegThumb({ animate: false })).observe(els.viewSwitch);
+        }
+        if (mqNarrowSplit) {
+            mqNarrowSplit.addEventListener('change', () => {
+                applyViewMode(preferredViewMode, { animate: false });
+            });
+        }
+        if (mqNarrowSidebar) {
+            mqNarrowSidebar.addEventListener('change', (event) => {
+                // 跨过 900px 断点时：缩窄自动收起抽屉不误弹出，拉宽恢复用户桌面偏好
+                if (event.matches) {
+                    applySidebarCollapsed(true, { animate: false });
+                } else {
+                    applySidebarCollapsed(desktopSidebarCollapsed, { animate: false });
+                }
+            });
         }
 
         els.toggleSidebarBtn.addEventListener('click', () => {
@@ -4396,14 +5369,29 @@
             });
         });
 
+        if (els.metaCollapse) {
+            els.metaCollapse.inert = els.metaCollapse.hasAttribute('hidden');
+        }
         els.metaToggleBtn.addEventListener('click', () => {
             const expanded = els.metaToggleBtn.getAttribute('aria-expanded') === 'true';
-            els.metaToggleBtn.setAttribute('aria-expanded', String(!expanded));
-            if (expanded) {
-                els.metaFields.setAttribute('hidden', '');
-            } else {
-                els.metaFields.removeAttribute('hidden');
+            const nextExpanded = !expanded;
+            els.metaToggleBtn.setAttribute('aria-expanded', String(nextExpanded));
+            withScrollSyncSuppressed(190, metaSuppressHolder);
+            setOverlayOpen(els.metaCollapse || els.metaFields, nextExpanded, {
+                duration: 165,
+                restoreFocusTo: els.metaToggleBtn,
+            });
+        });
+        els.metaStatusPill?.addEventListener('click', () => {
+            if (!state.activeSlug || els.metaStatusPill.disabled) {
+                return;
             }
+            const isPublished = Boolean(state.activeDraft?.published && !state.pendingUnpublishedSlugs.has(state.activeSlug));
+            if (isPublished) {
+                return;
+            }
+            els.metaIsDraft.checked = !els.metaIsDraft.checked;
+            handleEditorChanged();
         });
 
         metaCategoryDropdown = createCategoryDropdown(els.metaCategoryDropdownEl, {
@@ -4508,7 +5496,7 @@
         els.paneEdit.addEventListener('dragenter', (event) => {
             if (Array.from(event.dataTransfer?.types || []).includes('Files')) {
                 dragDepth += 1;
-                els.dropOverlay.removeAttribute('hidden');
+                setOverlayOpen(els.dropOverlay, true);
             }
         });
         els.paneEdit.addEventListener('dragover', (event) => {
@@ -4519,12 +5507,12 @@
         els.paneEdit.addEventListener('dragleave', () => {
             dragDepth = Math.max(0, dragDepth - 1);
             if (dragDepth === 0) {
-                els.dropOverlay.setAttribute('hidden', '');
+                setOverlayOpen(els.dropOverlay, false);
             }
         });
         els.paneEdit.addEventListener('drop', (event) => {
             dragDepth = 0;
-            els.dropOverlay.setAttribute('hidden', '');
+            setOverlayOpen(els.dropOverlay, false);
             const file = Array.from(event.dataTransfer?.files || []).find((f) => f.type.startsWith('image/'));
             if (file) {
                 event.preventDefault();
@@ -4631,8 +5619,13 @@
             if (event.key === 'Escape') {
                 if (els.filterInput.value) {
                     event.preventDefault();
+                    event.stopPropagation();
                     els.filterInput.value = '';
                     renderDraftList();
+                } else if (isNarrowSidebarViewport()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    applySidebarCollapsed(true);
                 } else {
                     els.filterInput.blur();
                 }
@@ -4642,12 +5635,12 @@
         els.publishBtn.addEventListener('click', () => publishCurrentDraft(false));
 
         const closeTextColorMenu = ({ restoreFocus = false } = {}) => {
-            if (!els.textColorMenu || els.textColorMenu.hasAttribute('hidden')) {
+            if (!els.textColorMenu || !isOverlayOpen(els.textColorMenu)) {
                 return;
             }
-            els.textColorMenu.setAttribute('hidden', '');
+            setOverlayOpen(els.textColorMenu, false, { restoreFocusTo: restoreFocus ? els.textColorBtn : null });
             els.textColorBtn?.setAttribute('aria-expanded', 'false');
-            if (restoreFocus) {
+            if (restoreFocus && document.activeElement !== els.textColorBtn) {
                 els.textColorBtn?.focus();
             }
         };
@@ -4683,7 +5676,7 @@
                 const clampedLeft = Math.max(8, Math.min(desiredLeft, Math.max(8, wrapRect.width - menuWidth - 8)));
                 els.textColorMenu.style.left = `${clampedLeft.toFixed(1)}px`;
             }
-            els.textColorMenu.removeAttribute('hidden');
+            setOverlayOpen(els.textColorMenu, true);
             els.textColorBtn.setAttribute('aria-expanded', 'true');
             if (focusMenu) {
                 (activeItem || els.textColorMenu.querySelector('[data-text-color]'))?.focus();
@@ -4697,7 +5690,7 @@
         els.textColorBtn?.addEventListener('click', (event) => {
             event.stopPropagation();
             if (!els.textColorMenu) return;
-            if (els.textColorMenu.hasAttribute('hidden')) {
+            if (!isOverlayOpen(els.textColorMenu)) {
                 openTextColorMenu({ focusMenu: event.detail === 0 });
             } else {
                 closeTextColorMenu();
@@ -4731,38 +5724,49 @@
         });
 
         const closeDocActionsMenu = ({ restoreFocus = false } = {}) => {
-            if (!els.docActionsMenu || els.docActionsMenu.hasAttribute('hidden')) {
+            if (!els.docActionsMenu || !isOverlayOpen(els.docActionsMenu)) {
                 return;
             }
-            els.docActionsMenu.setAttribute('hidden', '');
+            setOverlayOpen(els.docActionsMenu, false, { restoreFocusTo: restoreFocus ? els.docActionsBtn : null });
             els.docActionsBtn?.setAttribute('aria-expanded', 'false');
-            if (restoreFocus) {
+            if (restoreFocus && document.activeElement !== els.docActionsBtn) {
                 els.docActionsBtn?.focus();
             }
         };
 
         const closeAccountMenu = ({ restoreFocus = false } = {}) => {
-            if (!els.accountMenu || els.accountMenu.hasAttribute('hidden')) {
+            if (!els.accountMenu || !isOverlayOpen(els.accountMenu)) {
                 return;
             }
-            els.accountMenu.setAttribute('hidden', '');
+            setOverlayOpen(els.accountMenu, false, { restoreFocusTo: restoreFocus ? els.accountMenuBtn : null });
             els.accountMenuBtn?.setAttribute('aria-expanded', 'false');
-            if (restoreFocus) {
+            if (restoreFocus && document.activeElement !== els.accountMenuBtn) {
                 els.accountMenuBtn?.focus();
             }
+        };
+
+        closeTopbarMenusRef = () => {
+            closeDocActionsMenu();
+            closeAccountMenu();
+            closeTextColorMenu();
         };
 
         els.docActionsBtn?.addEventListener('click', (event) => {
             event.stopPropagation();
             if (!els.docActionsMenu || els.docActionsBtn.disabled) return;
-            const isOpen = !els.docActionsMenu.hasAttribute('hidden');
-            if (isOpen) {
+            if (isOverlayOpen(els.docActionsMenu)) {
                 closeDocActionsMenu();
             } else {
+                collapseSidebarForNarrow();
                 closeAccountMenu();
-                els.docActionsMenu.removeAttribute('hidden');
+                closeTextColorMenu();
+                setOverlayOpen(els.docActionsMenu, true);
                 els.docActionsBtn.setAttribute('aria-expanded', 'true');
             }
+        });
+
+        els.docViewLiveLink?.addEventListener('click', () => {
+            closeDocActionsMenu();
         });
 
         els.unpublishBtn?.addEventListener('click', () => {
@@ -4778,12 +5782,13 @@
         els.accountMenuBtn?.addEventListener('click', (event) => {
             event.stopPropagation();
             if (!els.accountMenu) return;
-            const isOpen = !els.accountMenu.hasAttribute('hidden');
-            if (isOpen) {
+            if (isOverlayOpen(els.accountMenu)) {
                 closeAccountMenu();
             } else {
+                collapseSidebarForNarrow();
                 closeDocActionsMenu();
-                els.accountMenu.removeAttribute('hidden');
+                closeTextColorMenu();
+                setOverlayOpen(els.accountMenu, true);
                 els.accountMenuBtn.setAttribute('aria-expanded', 'true');
             }
         });
@@ -4811,17 +5816,17 @@
         // 全局快捷键（模态弹窗打开时屏蔽，Escape 优先收起下拉菜单）
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && !state.activeModal) {
-                if (els.textColorMenu && !els.textColorMenu.hasAttribute('hidden')) {
+                if (isOverlayOpen(els.textColorMenu)) {
                     event.preventDefault();
                     closeTextColorMenu({ restoreFocus: true });
                     return;
                 }
-                if (els.docActionsMenu && !els.docActionsMenu.hasAttribute('hidden')) {
+                if (isOverlayOpen(els.docActionsMenu)) {
                     event.preventDefault();
                     closeDocActionsMenu({ restoreFocus: true });
                     return;
                 }
-                if (els.accountMenu && !els.accountMenu.hasAttribute('hidden')) {
+                if (isOverlayOpen(els.accountMenu)) {
                     event.preventDefault();
                     closeAccountMenu({ restoreFocus: true });
                     return;
@@ -4829,6 +5834,11 @@
                 if (openCategoryDropdowns.size > 0) {
                     event.preventDefault();
                     openCategoryDropdowns.forEach((dd) => dd.close({ restoreFocus: true }));
+                    return;
+                }
+                if (isNarrowSidebarViewport() && !els.shell.classList.contains('is-sidebar-collapsed')) {
+                    event.preventDefault();
+                    applySidebarCollapsed(true);
                     return;
                 }
             }
@@ -4949,6 +5959,9 @@
         if (state.activeModal === els.imageEditorModal) {
             closeImageEditorModal({ restoreFocus: false });
         }
+        window.clearTimeout(state.previewTimer);
+        state.previewSeq += 1;
+        previewStaleInEditMode = false;
         state.drafts = [];
         state.activeSlug = null;
         state.activeDraft = null;
@@ -4962,10 +5975,10 @@
         els.textarea.value = '';
         syncSyntaxBackdrop();
         els.filePill.setAttribute('hidden', '');
-        els.openPublishedLink.setAttribute('hidden', '');
+        syncPublishedLinks(null);
         els.draftList.innerHTML = '<li class="ed-list-empty">请先登录</li>';
         els.previewContent.replaceChildren();
-        els.statWords.textContent = '0 字';
+        updateWordAndReadtimeStats(0, 0);
         updateCursorStat();
         setDirty(false);
     }

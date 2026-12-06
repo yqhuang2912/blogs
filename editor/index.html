@@ -70,6 +70,14 @@
                     </svg>
                 </button>
                 <div class="ed-account-menu ed-doc-menu" id="doc-actions-menu" role="menu" hidden>
+                    <a class="ed-account-item ed-doc-view-live" id="doc-view-live-link" href="#" target="_blank" rel="noopener noreferrer" role="menuitem" hidden>
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                            <polyline points="15 3 21 3 21 9"></polyline>
+                            <line x1="10" y1="14" x2="21" y2="3"></line>
+                        </svg>
+                        <span>查看线上文章</span>
+                    </a>
                     <button type="button" class="ed-account-item is-caution" id="unpublish-btn" role="menuitem" hidden>
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M9 14 4 9l5-5"></path>
@@ -115,6 +123,7 @@
     </header>
 
     <div class="ed-shell" id="editor-shell" data-view="split">
+        <div class="ed-sidebar-backdrop" id="sidebar-backdrop" hidden></div>
         <aside class="ed-sidebar" id="drafts-sidebar" aria-label="草稿与文章列表">
             <div class="ed-sidebar-head">
                 <button type="button" class="ed-new-btn" id="new-draft-btn">
@@ -124,15 +133,21 @@
                     <span>新建草稿</span>
                 </button>
                 <div class="ed-sidebar-search">
-                    <input type="search" id="draft-filter-input" placeholder="筛选草稿" aria-label="筛选草稿" autocomplete="off">
+                    <input type="search" id="draft-filter-input" placeholder="筛选草稿或标签" aria-label="筛选草稿或标签" autocomplete="off">
+                    <button type="button" class="ed-search-clear" id="draft-filter-clear" aria-label="清除筛选" hidden>
+                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                            <path d="M18 6 6 18M6 6l12 12"></path>
+                        </svg>
+                    </button>
                 </div>
+                <div class="ed-filter-meta" id="draft-filter-count" aria-live="polite" hidden></div>
             </div>
             <ul class="ed-draft-list" id="draft-list">
                 <li class="ed-list-empty">正在加载文档列表…</li>
             </ul>
         </aside>
 
-        <main class="ed-workspace">
+        <main class="ed-workspace" id="editor-workspace">
             <section class="ed-meta-panel" id="meta-panel">
                 <div class="ed-meta-summary">
                     <input type="text" class="ed-title-input" id="meta-title" placeholder="文章标题" aria-label="文章标题">
@@ -143,31 +158,33 @@
                         </svg>
                     </button>
                 </div>
-                <div class="ed-meta-fields" id="meta-fields" hidden>
-                    <label class="ed-field">
-                        <span>日期</span>
-                        <input type="date" id="meta-date">
-                    </label>
-                    <div class="ed-field ed-field-grow">
-                        <span>分类</span>
-                        <div class="ed-cat-dropdown" id="meta-category-dropdown" data-cat-dropdown>
-                            <button type="button" class="ed-cat-trigger" data-cat-trigger aria-haspopup="listbox" aria-expanded="false">
-                                <span class="ed-cat-values" data-cat-values>选择分类</span>
-                                <svg class="ed-cat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="m6 9 6 6 6-6"></path>
-                                </svg>
-                            </button>
-                            <div class="ed-cat-menu" data-cat-menu role="listbox" aria-multiselectable="true" aria-label="选择文章分类" hidden></div>
+                <div class="ed-meta-collapse" id="meta-collapse" hidden>
+                    <div class="ed-meta-fields" id="meta-fields">
+                        <label class="ed-field">
+                            <span>日期</span>
+                            <input type="date" id="meta-date">
+                        </label>
+                        <div class="ed-field ed-field-grow">
+                            <span>分类</span>
+                            <div class="ed-cat-dropdown" id="meta-category-dropdown" data-cat-dropdown>
+                                <button type="button" class="ed-cat-trigger" data-cat-trigger aria-haspopup="listbox" aria-expanded="false">
+                                    <span class="ed-cat-values" data-cat-values>选择分类</span>
+                                    <svg class="ed-cat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                                        <path d="m6 9 6 6 6-6"></path>
+                                    </svg>
+                                </button>
+                                <div class="ed-cat-menu" data-cat-menu role="listbox" aria-multiselectable="true" aria-label="选择文章分类" hidden></div>
+                            </div>
+                        </div>
+                        <label class="ed-field ed-field-grow">
+                            <span>标签</span>
+                            <input type="text" id="meta-tags" placeholder="用逗号分隔，如 大模型, RLHF" autocomplete="off">
+                        </label>
+                        <div class="ed-meta-status-wrap">
+                            <input type="checkbox" id="meta-is-draft" hidden>
+                            <button type="button" class="ed-meta-status-pill" id="meta-status-pill" disabled></button>
                         </div>
                     </div>
-                    <label class="ed-field ed-field-grow">
-                        <span>标签</span>
-                        <input type="text" id="meta-tags" autocomplete="off">
-                    </label>
-                    <label class="ed-checkbox-field">
-                        <input type="checkbox" id="meta-is-draft">
-                        <span>草稿</span>
-                    </label>
                 </div>
             </section>
 
@@ -361,10 +378,13 @@
             <footer class="ed-statusbar">
                 <div class="ed-status-left">
                     <span id="stat-words">0 字</span>
+                    <span class="ed-dot" id="stat-readtime-dot" hidden>·</span>
+                    <span id="stat-readtime" hidden></span>
                     <span class="ed-dot">·</span>
                     <span id="stat-cursor">行 1, 列 1</span>
                 </div>
                 <div class="ed-status-right">
+                    <span class="ed-stat-save-mobile" id="stat-save-mobile" aria-hidden="true"></span>
                     <label class="ed-sync-toggle">
                         <input type="checkbox" id="sync-scroll-checkbox" checked>
                         <span>同步滚动</span>
